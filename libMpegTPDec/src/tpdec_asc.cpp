@@ -1296,27 +1296,6 @@ static INT ld_sbr_header(CSAudioSpecificConfig *asc, const INT dsFactor,
                                    1)) {
     return TRANSPORTDEC_PARSE_ERROR;
   }
-
-  /* read elements of the passed channel_configuration until there is ID_NONE */
-  while ((element = channel_configuration_array[channelConfiguration][j]) !=
-         ID_NONE) {
-    /* Setup LFE element for upsampling too. This is essential especially for
-     * channel configs where the LFE element is not at the last position for
-     * example in channel config 13 or 14. It leads to memory leaks if the setup
-     * of the LFE element would be done later in the core. */
-    if (element == ID_SCE || element == ID_CPE || element == ID_LFE) {
-      error |= cb->cbSbr(
-          cb->cbSbrData, hBs, asc->m_samplingFrequency / dsFactor,
-          asc->m_extensionSamplingFrequency / dsFactor,
-          asc->m_samplesPerFrame / dsFactor, AOT_ER_AAC_ELD, element, i++, 0, 0,
-          asc->configMode, &asc->SbrConfigChanged, dsFactor);
-      if (error != TRANSPORTDEC_OK) {
-        goto bail;
-      }
-    }
-    j++;
-  }
-bail:
   return error;
 }
 
@@ -1353,40 +1332,6 @@ static TRANSPORTDEC_ERROR EldSpecificConfig_Parse(CSAudioSpecificConfig *asc,
 
     asc->m_extensionSamplingFrequency = asc->m_samplingFrequency
                                         << esc->m_sbrSamplingRate;
-
-    if (cb->cbSbr != NULL) {
-      /* ELD reduced delay mode: LD-SBR initialization has to know the downscale
-         information. Postpone LD-SBR initialization and read ELD extension
-         information first. */
-      switch (asc->m_channelConfiguration) {
-        case 1:
-        case 2:
-          numSbrHeader = 1;
-          break;
-        case 3:
-          numSbrHeader = 2;
-          break;
-        case 4:
-        case 5:
-        case 6:
-          numSbrHeader = 3;
-          break;
-        case 7:
-        case 11:
-        case 12:
-        case 14:
-          numSbrHeader = 4;
-          break;
-        default:
-          numSbrHeader = 0;
-          break;
-      }
-      for (sbrIndex = 0; sbrIndex < numSbrHeader; sbrIndex++) {
-        ldSbrLen += skipSbrHeader(hBs, 0);
-      }
-    } else {
-      return TRANSPORTDEC_UNSUPPORTED_FORMAT;
-    }
   }
   esc->m_useLdQmfTimeAlign = 0;
 
@@ -1751,21 +1696,10 @@ static TRANSPORTDEC_ERROR UsacRsv60DecoderConfig_Parse(
         usc->element[i].m_noiseFilling = FDKreadBits(hBs, 1);
         /* end of UsacCoreConfig() */
         if (usc->m_sbrRatioIndex > 0) {
-          if (cb->cbSbr == NULL) {
-            return TRANSPORTDEC_UNKOWN_ERROR;
-          }
           /* SbrConfig() ISO/IEC FDIS 23003-3  Table 11 */
           usc->element[i].m_harmonicSBR = FDKreadBit(hBs);
           usc->element[i].m_interTes = FDKreadBit(hBs);
           usc->element[i].m_pvc = FDKreadBit(hBs);
-          if (cb->cbSbr(cb->cbSbrData, hBs, asc->m_samplingFrequency,
-                        asc->m_extensionSamplingFrequency,
-                        asc->m_samplesPerFrame, asc->m_aot, ID_SCE,
-                        channelElementIdx, usc->element[i].m_harmonicSBR,
-                        usc->element[i].m_stereoConfigIndex, asc->configMode,
-                        &asc->SbrConfigChanged, 1)) {
-            return TRANSPORTDEC_PARSE_ERROR;
-          }
           /* end of SbrConfig() */
         }
         usc->m_nUsacChannels += 1;
@@ -1780,7 +1714,6 @@ static TRANSPORTDEC_ERROR UsacRsv60DecoderConfig_Parse(
         usc->element[i].m_noiseFilling = FDKreadBits(hBs, 1);
         /* end of UsacCoreConfig() */
         if (usc->m_sbrRatioIndex > 0) {
-          if (cb->cbSbr == NULL) return TRANSPORTDEC_UNKOWN_ERROR;
           /* SbrConfig() ISO/IEC FDIS 23003-3 */
           usc->element[i].m_harmonicSBR = FDKreadBit(hBs);
           usc->element[i].m_interTes = FDKreadBit(hBs);
@@ -1798,14 +1731,6 @@ static TRANSPORTDEC_ERROR UsacRsv60DecoderConfig_Parse(
                  usc->element[i].m_stereoConfigIndex == 2)
                     ? ID_SCE
                     : ID_CPE;
-            if (cb->cbSbr(cb->cbSbrData, hBs, asc->m_samplingFrequency,
-                          asc->m_extensionSamplingFrequency,
-                          asc->m_samplesPerFrame, asc->m_aot, el_type,
-                          channelElementIdx, usc->element[i].m_harmonicSBR,
-                          usc->element[i].m_stereoConfigIndex, asc->configMode,
-                          &asc->SbrConfigChanged, 1)) {
-              return TRANSPORTDEC_PARSE_ERROR;
-            }
           }
           /* end of SbrConfig() */
 
@@ -1847,19 +1772,9 @@ static TRANSPORTDEC_ERROR UsacRsv60DecoderConfig_Parse(
         usc->element[i].m_noiseFilling = 0;
         usc->m_nUsacChannels += 1;
         if (usc->m_sbrRatioIndex > 0) {
-          /* Use SBR for upsampling */
-          if (cb->cbSbr == NULL) return ErrorStatus = TRANSPORTDEC_UNKOWN_ERROR;
           usc->element[i].m_harmonicSBR = (UCHAR)0;
           usc->element[i].m_interTes = (UCHAR)0;
           usc->element[i].m_pvc = (UCHAR)0;
-          if (cb->cbSbr(cb->cbSbrData, hBs, asc->m_samplingFrequency,
-                        asc->m_extensionSamplingFrequency,
-                        asc->m_samplesPerFrame, asc->m_aot, ID_LFE,
-                        channelElementIdx, usc->element[i].m_harmonicSBR,
-                        usc->element[i].m_stereoConfigIndex, asc->configMode,
-                        &asc->SbrConfigChanged, 1)) {
-            return ErrorStatus = TRANSPORTDEC_PARSE_ERROR;
-          }
         }
         channelElementIdx++;
         break;
@@ -2301,19 +2216,6 @@ static TRANSPORTDEC_ERROR Drm_xHEAACDecoderConfig(
         if (cb == NULL) {
           return ErrorStatus;
         }
-        if (cb->cbSbr != NULL) {
-          usc->element[elemIdx].m_harmonicSBR = FDKreadBit(hBs);
-          usc->element[elemIdx].m_interTes = FDKreadBit(hBs);
-          usc->element[elemIdx].m_pvc = FDKreadBit(hBs);
-          if (cb->cbSbr(cb->cbSbrData, hBs, asc->m_samplingFrequency,
-                        asc->m_extensionSamplingFrequency,
-                        asc->m_samplesPerFrame, asc->m_aot, ID_SCE, elemIdx,
-                        usc->element[elemIdx].m_harmonicSBR,
-                        usc->element[elemIdx].m_stereoConfigIndex,
-                        asc->configMode, &asc->SbrConfigChanged, 1)) {
-            return ErrorStatus = TRANSPORTDEC_PARSE_ERROR;
-          }
-        }
       }
       break;
     case 2: /* stereo: ID_USAC_CPE */
@@ -2362,15 +2264,6 @@ static TRANSPORTDEC_ERROR Drm_xHEAACDecoderConfig(
                usc->element[elemIdx].m_stereoConfigIndex == 2)
                   ? ID_SCE
                   : ID_CPE;
-          if (cb->cbSbr == NULL) return ErrorStatus = TRANSPORTDEC_UNKOWN_ERROR;
-          if (cb->cbSbr(cb->cbSbrData, hBs, asc->m_samplingFrequency,
-                        asc->m_extensionSamplingFrequency,
-                        asc->m_samplesPerFrame, asc->m_aot, el_type, elemIdx,
-                        usc->element[elemIdx].m_harmonicSBR,
-                        usc->element[elemIdx].m_stereoConfigIndex,
-                        asc->configMode, &asc->SbrConfigChanged, 1)) {
-            return ErrorStatus = TRANSPORTDEC_PARSE_ERROR;
-          }
         }
         /*usc->element[elemIdx].m_stereoConfigIndex =*/FDKreadBits(hBs, 2);
         if (usc->element[elemIdx].m_stereoConfigIndex > 0) {

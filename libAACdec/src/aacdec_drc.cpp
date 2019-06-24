@@ -105,8 +105,6 @@ amm-info@iis.fraunhofer.de
 #include "channelinfo.h"
 #include "aac_rom.h"
 
-#include "sbrdecoder.h"
-
 /*
  * Dynamic Range Control
  */
@@ -832,11 +830,11 @@ static int aacDecoder_drcExtractAndMap(
   return result;
 }
 
-void aacDecoder_drcApply(HANDLE_AAC_DRC self, void *pSbrDec,
+void aacDecoder_drcApply(HANDLE_AAC_DRC self,
                          CAacDecoderChannelInfo *pAacDecoderChannelInfo,
                          CDrcChannelData *pDrcChData, FIXP_DBL *extGain,
                          int ch, /* needed only for SBR */
-                         int aacFrameSize, int bSbrPresent) {
+                         int aacFrameSize) {
   int band, bin, numBands;
   int bottom = 0;
   int modifyBins = 0;
@@ -867,7 +865,6 @@ void aacDecoder_drcApply(HANDLE_AAC_DRC self, void *pSbrDec,
   }
 
   if (self->enable != ON) {
-    sbrDecoder_drcDisable((HANDLE_SBRDECODER)pSbrDec, ch);
     if (extGain != NULL) {
       INT gainScale = (INT)*extGain;
       /* The gain scaling must be passed to the function in the buffer pointed
@@ -1020,7 +1017,7 @@ void aacDecoder_drcApply(HANDLE_AAC_DRC self, void *pSbrDec,
    *  short blocks must take care that bands fall on
    *  block boundaries!
    */
-  if (!bSbrPresent) {
+  {
     bottom = 0;
 
     if (!modifyBins) {
@@ -1058,14 +1055,6 @@ void aacDecoder_drcApply(HANDLE_AAC_DRC self, void *pSbrDec,
         pSpecScale[win] += max_exponent;
       }
     }
-  } else {
-    HANDLE_SBRDECODER hSbrDecoder = (HANDLE_SBRDECODER)pSbrDec;
-    numBands = pDrcChData->numBands;
-
-    /* feed factors into SBR decoder for application in QMF domain. */
-    sbrDecoder_drcFeedChannel(hSbrDecoder, ch, numBands, fact_mantissa,
-                              max_exponent, pDrcChData->drcInterpolationScheme,
-                              winSeq, pDrcChData->bandTop);
   }
 
   return;

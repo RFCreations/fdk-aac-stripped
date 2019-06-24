@@ -372,15 +372,6 @@ typedef INT (*cbSsc_t)(void *, HANDLE_FDK_BITSTREAM,
                        const INT coreSbrFrameLengthIndex, const INT configBytes,
                        const UCHAR configMode, UCHAR *configChanged);
 
-typedef INT (*cbSbr_t)(void *self, HANDLE_FDK_BITSTREAM hBs,
-                       const INT sampleRateIn, const INT sampleRateOut,
-                       const INT samplesPerFrame,
-                       const AUDIO_OBJECT_TYPE coreCodec,
-                       const MP4_ELEMENT_ID elementID, const INT elementIndex,
-                       const UCHAR harmonicSbr, const UCHAR stereoConfigIndex,
-                       const UCHAR configMode, UCHAR *configChanged,
-                       const INT downscaleFactor);
-
 typedef INT (*cbUsac_t)(void *self, HANDLE_FDK_BITSTREAM hBs);
 
 typedef INT (*cbUniDrc_t)(void *self, HANDLE_FDK_BITSTREAM hBs,
@@ -401,8 +392,6 @@ typedef struct {
                                 callback. */
   cbSsc_t cbSsc;             /*!< Function pointer for SSC parser callback. */
   void *cbSscData;           /*!< User data pointer for SSC parser callback. */
-  cbSbr_t cbSbr;   /*!< Function pointer for SBR header parser callback. */
-  void *cbSbrData; /*!< User data pointer for SBR header parser callback. */
   cbUsac_t cbUsac;
   void *cbUsacData;
   cbUniDrc_t cbUniDrc; /*!< Function pointer for uniDrcConfig and

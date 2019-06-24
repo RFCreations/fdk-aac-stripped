@@ -8,8 +8,6 @@ AM_CPPFLAGS = \
     -I$(top_srcdir)/libDRCdec/include \
     -I$(top_srcdir)/libSACdec/include \
     -I$(top_srcdir)/libSACenc/include \
-    -I$(top_srcdir)/libSBRdec/include \
-    -I$(top_srcdir)/libSBRenc/include \
     -I$(top_srcdir)/libMpegTPDec/include \
     -I$(top_srcdir)/libMpegTPEnc/include \
     -I$(top_srcdir)/libSYS/include \
@@ -197,49 +195,6 @@ SACENC_SRC = \
     libSACenc/src/sacenc_tree.cpp \
     libSACenc/src/sacenc_vectorfunctions.cpp
 
-SBRDEC_SRC = \
-    libSBRdec/src/HFgen_preFlat.cpp \
-    libSBRdec/src/env_calc.cpp \
-    libSBRdec/src/env_dec.cpp \
-    libSBRdec/src/env_extr.cpp \
-    libSBRdec/src/hbe.cpp \
-    libSBRdec/src/huff_dec.cpp \
-    libSBRdec/src/lpp_tran.cpp \
-    libSBRdec/src/psbitdec.cpp \
-    libSBRdec/src/psdec.cpp \
-    libSBRdec/src/psdec_drm.cpp \
-    libSBRdec/src/psdecrom_drm.cpp \
-    libSBRdec/src/pvc_dec.cpp \
-    libSBRdec/src/sbr_crc.cpp \
-    libSBRdec/src/sbr_deb.cpp \
-    libSBRdec/src/sbr_dec.cpp \
-    libSBRdec/src/sbr_ram.cpp \
-    libSBRdec/src/sbr_rom.cpp \
-    libSBRdec/src/sbrdec_drc.cpp \
-    libSBRdec/src/sbrdec_freq_sca.cpp \
-    libSBRdec/src/sbrdecoder.cpp
-
-SBRENC_SRC = \
-    libSBRenc/src/bit_sbr.cpp \
-    libSBRenc/src/code_env.cpp \
-    libSBRenc/src/env_bit.cpp \
-    libSBRenc/src/env_est.cpp \
-    libSBRenc/src/fram_gen.cpp \
-    libSBRenc/src/invf_est.cpp \
-    libSBRenc/src/mh_det.cpp \
-    libSBRenc/src/nf_est.cpp \
-    libSBRenc/src/ps_bitenc.cpp \
-    libSBRenc/src/ps_encode.cpp \
-    libSBRenc/src/ps_main.cpp \
-    libSBRenc/src/resampler.cpp \
-    libSBRenc/src/sbr_encoder.cpp \
-    libSBRenc/src/sbr_misc.cpp \
-    libSBRenc/src/sbrenc_freq_sca.cpp \
-    libSBRenc/src/sbrenc_ram.cpp \
-    libSBRenc/src/sbrenc_rom.cpp \
-    libSBRenc/src/ton_corr.cpp \
-    libSBRenc/src/tran_det.cpp
-
 SYS_SRC = \
     libSYS/src/genericStds.cpp \
     libSYS/src/syslib_channelMapDescr.cpp
@@ -250,7 +205,6 @@ libfdk_aac_la_SOURCES = \
     $(DRCDEC_SRC) \
     $(MPEGTPDEC_SRC) $(MPEGTPENC_SRC) \
     $(SACDEC_SRC) $(SACENC_SRC) \
-    $(SBRDEC_SRC) $(SBRENC_SRC) \
     $(PCMUTILS_SRC) $(FDK_SRC) $(SYS_SRC)
 
 EXTRA_DIST = \
@@ -273,11 +227,6 @@ EXTRA_DIST = \
     $(top_srcdir)/libSACdec/src/*.h \
     $(top_srcdir)/libSACenc/include/*.h \
     $(top_srcdir)/libSACenc/src/*.h \
-    $(top_srcdir)/libSBRenc/src/*.h \
-    $(top_srcdir)/libSBRenc/include/*.h \
-    $(top_srcdir)/libSBRdec/src/*.h \
-    $(top_srcdir)/libSBRdec/src/arm/*.cpp \
-    $(top_srcdir)/libSBRdec/include/*.h \
     $(top_srcdir)/libSYS/include/*.h \
     $(top_srcdir)/libPCMutils/include/*.h \
     $(top_srcdir)/libPCMutils/src/*.h \

@@ -107,8 +107,6 @@ amm-info@iis.fraunhofer.de
 #include "tpdec_lib.h"
 #include "FDK_core.h" /* FDK_tools version info */
 
-#include "sbrdecoder.h"
-
 #include "conceal.h"
 
 #include "aacdec_drc.h"
@@ -330,13 +328,6 @@ static INT aacDecoder_FreeMemCallback(void *handle,
     errTp = TRANSPORTDEC_UNKOWN_ERROR;
   }
 
-  /* free Ram_SbrDecoder and Ram_SbrDecChannel */
-  if (self->hSbrDecoder != NULL) {
-    if (sbrDecoder_FreeMem(&self->hSbrDecoder) != SBRDEC_OK) {
-      errTp = TRANSPORTDEC_UNKOWN_ERROR;
-    }
-  }
-
   /* free pSpatialDec and mpsData */
   if (self->pMpegSurroundDecoder != NULL) {
     if (mpegSurroundDecoder_FreeMem(
@@ -364,23 +355,6 @@ static INT aacDecoder_CtrlCFGChangeCallback(
   } else {
     errTp = TRANSPORTDEC_UNKOWN_ERROR;
   }
-
-  return errTp;
-}
-
-static INT aacDecoder_SbrCallback(
-    void *handle, HANDLE_FDK_BITSTREAM hBs, const INT sampleRateIn,
-    const INT sampleRateOut, const INT samplesPerFrame,
-    const AUDIO_OBJECT_TYPE coreCodec, const MP4_ELEMENT_ID elementID,
-    const INT elementIndex, const UCHAR harmonicSBR,
-    const UCHAR stereoConfigIndex, const UCHAR configMode, UCHAR *configChanged,
-    const INT downscaleFactor) {
-  HANDLE_SBRDECODER self = (HANDLE_SBRDECODER)handle;
-
-  INT errTp = sbrDecoder_Header(self, hBs, sampleRateIn, sampleRateOut,
-                                samplesPerFrame, coreCodec, elementID,
-                                elementIndex, harmonicSBR, stereoConfigIndex,
-                                configMode, configChanged, downscaleFactor);
 
   return errTp;
 }
@@ -557,7 +531,6 @@ static AAC_DECODER_ERROR setConcealMethod(
   AAC_DECODER_ERROR errorStatus = AAC_DEC_OK;
   CConcealParams *pConcealData = NULL;
   int method_revert = 0;
-  HANDLE_SBRDECODER hSbrDec = NULL;
   HANDLE_AAC_DRC hDrcInfo = NULL;
   HANDLE_PCM_DOWNMIX hPcmDmx = NULL;
   CConcealmentMethod backupMethod = ConcealMethodNone;
@@ -567,7 +540,6 @@ static AAC_DECODER_ERROR setConcealMethod(
   /* check decoder handle */
   if (self != NULL) {
     pConcealData = &self->concealCommonData;
-    hSbrDec = self->hSbrDecoder;
     hDrcInfo = self->hDrcInfo;
     hPcmDmx = self->hPcmUtils;
     if (self->flags[0] & (AC_USAC | AC_RSVD50 | AC_RSV603DA) && method >= 2) {
@@ -603,27 +575,6 @@ static AAC_DECODER_ERROR setConcealMethod(
   /* Get new delay */
   bsDelay = CConcealment_GetDelay(pConcealData);
 
-  {
-    SBR_ERROR sbrErr = SBRDEC_OK;
-
-    /* set SBR bitstream delay */
-    sbrErr = sbrDecoder_SetParam(hSbrDec, SBR_SYSTEM_BITSTREAM_DELAY, bsDelay);
-
-    switch (sbrErr) {
-      case SBRDEC_OK:
-      case SBRDEC_NOT_INITIALIZED:
-        if (self != NULL) {
-          /* save the param value and set later
-             (when SBR has been initialized) */
-          self->sbrParams.bsDelay = bsDelay;
-        }
-        break;
-      default:
-        errorStatus = AAC_DEC_SET_PARAM_FAIL;
-        goto bail;
-    }
-  }
-
   errorStatus = aacDecoder_drcSetParam(hDrcInfo, DRC_BS_DELAY, bsDelay);
   if ((errorStatus != AAC_DEC_OK) && (errorStatus != AAC_DEC_INVALID_HANDLE)) {
     goto bail;
@@ -650,8 +601,6 @@ bail:
         pConcealData, (int)backupMethod, AACDEC_CONCEAL_PARAM_NOT_SPECIFIED,
         AACDEC_CONCEAL_PARAM_NOT_SPECIFIED, AACDEC_CONCEAL_PARAM_NOT_SPECIFIED,
         AACDEC_CONCEAL_PARAM_NOT_SPECIFIED);
-    /* Revert SBR bitstream delay */
-    sbrDecoder_SetParam(hSbrDec, SBR_SYSTEM_BITSTREAM_DELAY, backupDelay);
     /* Revert DRC bitstream delay */
     aacDecoder_drcSetParam(hDrcInfo, DRC_BS_DELAY, backupDelay);
     /* Revert PCM mixdown bitstream delay */
@@ -973,14 +922,7 @@ LINKSPEC_CPP HANDLE_AACDECODER aacDecoder_Open(TRANSPORT_TYPE transportFmt,
       pIn, aacDecoder_CtrlCFGChangeCallback, (void *)aacDec);
 
   FDKmemclear(&aacDec->qmfDomain, sizeof(FDK_QMF_DOMAIN));
-  /* open SBR decoder */
-  if (SBRDEC_OK != sbrDecoder_Open(&aacDec->hSbrDecoder, &aacDec->qmfDomain)) {
-    err = -1;
-    goto bail;
-  }
   aacDec->qmfModeUser = NOT_DEFINED;
-  transportDec_RegisterSbrCallback(aacDec->hInput, aacDecoder_SbrCallback,
-                                   (void *)aacDec->hSbrDecoder);
 
   if (mpegSurroundDecoder_Open(
           (CMpegSurroundDecoder **)&aacDec->pMpegSurroundDecoder,
@@ -1067,9 +1009,6 @@ LINKSPEC_CPP AAC_DECODER_ERROR aacDecoder_Fill(HANDLE_AACDECODER self,
 static void aacDecoder_SignalInterruption(HANDLE_AACDECODER self) {
   CAacDecoder_SignalInterruption(self);
 
-  if (self->hSbrDecoder != NULL) {
-    sbrDecoder_SetParam(self->hSbrDecoder, SBR_BS_INTERRUPTION, 1);
-  }
   if (self->mpsEnableUser) {
     mpegSurroundDecoder_SetParam(
         (CMpegSurroundDecoder *)self->pMpegSurroundDecoder,
@@ -1274,7 +1213,6 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
        Tell other modules to clear states if required. */
     if (flags & AACDEC_CLRHIST) {
       if (!(self->flags[0] & AC_USAC)) {
-        sbrDecoder_SetParam(self->hSbrDecoder, SBR_CLEAR_HISTORY, 1);
         mpegSurroundDecoder_SetParam(
             (CMpegSurroundDecoder *)self->pMpegSurroundDecoder,
             SACDEC_CLEAR_HISTORY, 1);
@@ -1393,9 +1331,7 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
 
       if (!self->qmfDomain.globalConf.qmfDomainExplicitConfig &&
           self->mpsEnableCurr) {
-        SAC_INPUT_CONFIG sac_interface = (self->sbrEnabled && self->hSbrDecoder)
-                                             ? SAC_INTERFACE_QMF
-                                             : SAC_INTERFACE_TIME;
+        SAC_INPUT_CONFIG sac_interface = SAC_INTERFACE_TIME;
         /* needs to be done before first SBR apply. */
         mpegSurroundDecoder_ConfigureQmfDomain(
             (CMpegSurroundDecoder *)self->pMpegSurroundDecoder, sac_interface,
@@ -1423,117 +1359,11 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
           break;
       }
 
-      /* sbr decoder */
-
       if ((ErrorStatus != AAC_DEC_OK) || (flags & AACDEC_CONCEAL) ||
           self->pAacDecoderStaticChannelInfo[0]->concealmentInfo.concealState >
               ConcealState_FadeIn) {
         self->frameOK = 0; /* if an error has occured do concealment in the SBR
                               decoder too */
-      }
-
-      if (self->sbrEnabled && (!(self->flags[0] & AC_USAC_SCFGI3))) {
-        SBR_ERROR sbrError = SBRDEC_OK;
-        int chIdx, numCoreChannel = self->streamInfo.numChannels;
-
-        /* set params */
-        sbrDecoder_SetParam(self->hSbrDecoder, SBR_SYSTEM_BITSTREAM_DELAY,
-                            self->sbrParams.bsDelay);
-        sbrDecoder_SetParam(
-            self->hSbrDecoder, SBR_FLUSH_DATA,
-            (flags & AACDEC_FLUSH) |
-                ((self->flushStatus && !(flags & AACDEC_CONCEAL)) ? AACDEC_FLUSH
-                                                                  : 0));
-
-        if (self->streamInfo.aot == AOT_ER_AAC_ELD) {
-          /* Configure QMF */
-          sbrDecoder_SetParam(self->hSbrDecoder, SBR_LD_QMF_TIME_ALIGN,
-                              (self->flags[0] & AC_MPS_PRESENT) ? 1 : 0);
-        }
-
-        {
-          PCMDMX_ERROR dmxErr;
-          INT maxOutCh = 0;
-
-          dmxErr = pcmDmx_GetParam(self->hPcmUtils,
-                                   MAX_NUMBER_OF_OUTPUT_CHANNELS, &maxOutCh);
-          if ((dmxErr == PCMDMX_OK) && (maxOutCh == 1)) {
-            /* Disable PS processing if we have to create a mono output signal.
-             */
-            self->psPossible = 0;
-          }
-        }
-
-        sbrDecoder_SetParam(self->hSbrDecoder, SBR_SKIP_QMF,
-                            (self->mpsEnableCurr) ? 2 : 0);
-
-        INT_PCM *input;
-        input = (INT_PCM *)self->workBufferCore2;
-        FDKmemcpy(input, pTimeData,
-                  sizeof(INT_PCM) * (self->streamInfo.numChannels) *
-                      (self->streamInfo.frameSize));
-
-        /* apply SBR processing */
-        sbrError = sbrDecoder_Apply(self->hSbrDecoder, input, pTimeData,
-                                    timeDataSize, &self->streamInfo.numChannels,
-                                    &self->streamInfo.sampleRate,
-                                    &self->mapDescr, self->chMapIndex,
-                                    self->frameOK, &self->psPossible);
-
-        if (sbrError == SBRDEC_OK) {
-          /* Update data in streaminfo structure. Assume that the SBR upsampling
-             factor is either 1, 2, 8/3 or 4. Maximum upsampling factor is 4
-             (CELP+SBR or USAC 4:1 SBR) */
-          self->flags[0] |= AC_SBR_PRESENT;
-          if (self->streamInfo.aacSampleRate != self->streamInfo.sampleRate) {
-            if (self->streamInfo.aacSampleRate >> 2 ==
-                self->streamInfo.sampleRate) {
-              self->streamInfo.frameSize =
-                  self->streamInfo.aacSamplesPerFrame >> 2;
-              self->streamInfo.outputDelay = self->streamInfo.outputDelay >> 2;
-            } else if (self->streamInfo.aacSampleRate >> 1 ==
-                       self->streamInfo.sampleRate) {
-              self->streamInfo.frameSize =
-                  self->streamInfo.aacSamplesPerFrame >> 1;
-              self->streamInfo.outputDelay = self->streamInfo.outputDelay >> 1;
-            } else if (self->streamInfo.aacSampleRate << 1 ==
-                       self->streamInfo.sampleRate) {
-              self->streamInfo.frameSize = self->streamInfo.aacSamplesPerFrame
-                                           << 1;
-              self->streamInfo.outputDelay = self->streamInfo.outputDelay << 1;
-            } else if (self->streamInfo.aacSampleRate << 2 ==
-                       self->streamInfo.sampleRate) {
-              self->streamInfo.frameSize = self->streamInfo.aacSamplesPerFrame
-                                           << 2;
-              self->streamInfo.outputDelay = self->streamInfo.outputDelay << 2;
-            } else if (self->streamInfo.frameSize == 768) {
-              self->streamInfo.frameSize =
-                  (self->streamInfo.aacSamplesPerFrame << 3) / 3;
-              self->streamInfo.outputDelay =
-                  (self->streamInfo.outputDelay << 3) / 3;
-            } else {
-              ErrorStatus = AAC_DEC_SET_PARAM_FAIL;
-              goto bail;
-            }
-          } else {
-            self->streamInfo.frameSize = self->streamInfo.aacSamplesPerFrame;
-          }
-          self->streamInfo.outputDelay +=
-              sbrDecoder_GetDelay(self->hSbrDecoder);
-
-          if (self->psPossible) {
-            self->flags[0] |= AC_PS_PRESENT;
-          }
-          for (chIdx = numCoreChannel; chIdx < self->streamInfo.numChannels;
-               chIdx += 1) {
-            self->channelType[chIdx] = ACT_FRONT;
-            self->channelIndices[chIdx] = chIdx;
-          }
-        }
-        if (sbrError == SBRDEC_OUTPUT_BUFFER_TOO_SMALL) {
-          ErrorStatus = AAC_DEC_OUTPUT_BUFFER_TOO_SMALL;
-          goto bail;
-        }
       }
 
       if (self->mpsEnableCurr) {
@@ -1543,8 +1373,6 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
         frameSize = self->streamInfo.frameSize;
         sac_interface = SAC_INTERFACE_TIME;
 
-        if (self->sbrEnabled && self->hSbrDecoder)
-          sac_interface = SAC_INTERFACE_QMF;
         if (self->streamInfo.aot == AOT_USAC) {
           if (self->flags[0] & AC_USAC_SCFGI3) {
             sac_interface = SAC_INTERFACE_TIME;
@@ -1593,50 +1421,6 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
         }
       }
 
-      /* SBR decoder for Unified Stereo Config (stereoConfigIndex == 3) */
-
-      if (self->sbrEnabled && (self->flags[0] & AC_USAC_SCFGI3)) {
-        SBR_ERROR sbrError = SBRDEC_OK;
-
-        /* set params */
-        sbrDecoder_SetParam(self->hSbrDecoder, SBR_SYSTEM_BITSTREAM_DELAY,
-                            self->sbrParams.bsDelay);
-
-        sbrDecoder_SetParam(self->hSbrDecoder, SBR_SKIP_QMF, 1);
-
-        /* apply SBR processing */
-        sbrError = sbrDecoder_Apply(self->hSbrDecoder, pTimeData, pTimeData,
-                                    timeDataSize, &self->streamInfo.numChannels,
-                                    &self->streamInfo.sampleRate,
-                                    &self->mapDescr, self->chMapIndex,
-                                    self->frameOK, &self->psPossible);
-
-        if (sbrError == SBRDEC_OK) {
-          /* Update data in streaminfo structure. Assume that the SBR upsampling
-           * factor is either 1,2 or 4 */
-          self->flags[0] |= AC_SBR_PRESENT;
-          if (self->streamInfo.aacSampleRate != self->streamInfo.sampleRate) {
-            if (self->streamInfo.frameSize == 768) {
-              self->streamInfo.frameSize =
-                  (self->streamInfo.aacSamplesPerFrame * 8) / 3;
-            } else if (self->streamInfo.aacSampleRate << 2 ==
-                       self->streamInfo.sampleRate) {
-              self->streamInfo.frameSize = self->streamInfo.aacSamplesPerFrame
-                                           << 2;
-            } else {
-              self->streamInfo.frameSize = self->streamInfo.aacSamplesPerFrame
-                                           << 1;
-            }
-          }
-
-          self->flags[0] &= ~AC_PS_PRESENT;
-        }
-        if (sbrError == SBRDEC_OUTPUT_BUFFER_TOO_SMALL) {
-          ErrorStatus = AAC_DEC_OUTPUT_BUFFER_TOO_SMALL;
-          goto bail;
-        }
-      }
-
       /* Use dedicated memory for PCM postprocessing */
       pTimeDataPcmPost = self->pTimeData2;
       timeDataPcmPostSize = self->timeData2Size;
@@ -1672,7 +1456,6 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
           /* If SBR and/or MPS is active, the DRC gains are aligned to the QMF
              domain signal before the QMF synthesis. Therefore the DRC gains
              need to be delayed by the QMF synthesis delay. */
-          if (self->sbrEnabled) drcDelay = 257;
           if (self->mpsEnableCurr) drcDelay = 257;
           /* Take into account concealment delay */
           drcDelay += CConcealment_GetDelay(&self->concealCommonData) *
@@ -1693,7 +1476,7 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
            * necessary for FDK_drcDec_ProcessTime, which accepts deinterleaved
            * audio only. */
           if ((self->streamInfo.numChannels > 1) &&
-              (0 || (self->sbrEnabled) || (self->mpsEnableCurr))) {
+              (0 || (self->mpsEnableCurr))) {
             /* interleaving/deinterleaving is performed on upper part of
              * pTimeDataPcmPost. Check if this buffer is large enough. */
             if (timeDataPcmPostSize <
@@ -1766,7 +1549,6 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
         }
 
         INT interleaved = 0;
-        interleaved |= (self->sbrEnabled) ? 1 : 0;
         interleaved |= (self->mpsEnableCurr) ? 1 : 0;
 
         /* do PCM post processing */
@@ -1804,7 +1586,7 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
           pcmLimiter_SetSampleRate(self->hLimiter, self->streamInfo.sampleRate);
           pcmLimiterScale += PCM_OUT_HEADROOM;
 
-          if ((self->streamInfo.numChannels == 1) || (self->sbrEnabled) ||
+          if ((self->streamInfo.numChannels == 1) ||
               (self->mpsEnableCurr)) {
             pInterleaveBuffer = (PCM_LIM *)pTimeDataPcmPost;
           } else {
@@ -1828,7 +1610,7 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
           /* If numChannels = 1 we do not need interleaving. The same applies if
           SBR or MPS are used, since their output is interleaved already
           (resampled or not) */
-          if ((self->streamInfo.numChannels == 1) || (self->sbrEnabled) ||
+          if ((self->streamInfo.numChannels == 1) ||
               (self->mpsEnableCurr)) {
             scaleValuesSaturate(
                 pTimeData, pTimeDataPcmPost,
@@ -1972,10 +1754,6 @@ LINKSPEC_CPP void aacDecoder_Close(HANDLE_AACDECODER self) {
         (CMpegSurroundDecoder *)self->pMpegSurroundDecoder);
   }
 
-  if (self->hSbrDecoder != NULL) {
-    sbrDecoder_Close(&self->hSbrDecoder);
-  }
-
   if (self->hInput != NULL) {
     transportDec_Close(&self->hInput);
   }
@@ -1994,7 +1772,6 @@ LINKSPEC_CPP INT aacDecoder_GetLibInfo(LIB_INFO *info) {
     return -1;
   }
 
-  sbrDecoder_GetLibInfo(info);
   mpegSurroundDecoder_GetLibInfo(info);
   transportDec_GetLibInfo(info);
   FDK_toolsGetLibInfo(info);

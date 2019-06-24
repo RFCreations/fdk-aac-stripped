@@ -602,16 +602,6 @@ int transportDec_RegisterSscCallback(HANDLE_TRANSPORTDEC hTpDec,
   return 0;
 }
 
-int transportDec_RegisterSbrCallback(HANDLE_TRANSPORTDEC hTpDec,
-                                     const cbSbr_t cbSbr, void *user_data) {
-  if (hTpDec == NULL) {
-    return -1;
-  }
-  hTpDec->callbacks.cbSbr = cbSbr;
-  hTpDec->callbacks.cbSbrData = user_data;
-  return 0;
-}
-
 int transportDec_RegisterUsacCallback(HANDLE_TRANSPORTDEC hTpDec,
                                       const cbUsac_t cbUsac, void *user_data) {
   if (hTpDec == NULL) {

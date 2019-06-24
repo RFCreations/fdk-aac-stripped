@@ -108,8 +108,6 @@ amm-info@iis.fraunhofer.de
 
 #include "tpenc_lib.h"
 
-#include "sbr_encoder.h"
-
 #define MIN_BUFSIZE_PER_EFF_CHAN 6144
 
 #ifdef __cplusplus
@@ -242,8 +240,6 @@ struct AACENC_CONFIG {
   INT maxBitsPerFrame; /* maximum number of bits in AU */
 
   INT audioMuxVersion; /* audio mux version in loas/latm transport format */
-
-  UINT sbrRatio; /* sbr sampling rate ratio: dual- or single-rate */
 
   UCHAR useTns; /* flag: use temporal noise shaping */
   UCHAR usePns; /* flag: use perceptual noise substitution */

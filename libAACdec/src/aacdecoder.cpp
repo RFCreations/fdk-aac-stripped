@@ -161,8 +161,6 @@ amm-info@iis.fraunhofer.de
 
 #include "aacdec_pns.h"
 
-#include "sbrdecoder.h"
-
 #include "sac_dec_lib.h"
 
 #include "aacdec_hcr.h"
@@ -249,9 +247,6 @@ void CAacDecoder_SyncQmfMode(HANDLE_AACDECODER self) {
     }
   }
 
-  /* Set SBR to current QMF mode. Error does not matter. */
-  sbrDecoder_SetParam(self->hSbrDecoder, SBR_QMF_MODE,
-                      (self->qmfModeCurr == MODE_LP));
   self->psPossible =
       ((CAN_DO_PS(self->streamInfo.aot) &&
         !PS_IS_EXPLICITLY_DISABLED(self->streamInfo.aot, self->flags[0]) &&
@@ -936,7 +931,6 @@ static AAC_DECODER_ERROR CAacDecoder_ExtPayloadParse(
       FDK_FALLTHROUGH;
     case EXT_SBR_DATA:
       if (IS_CHANNEL_ELEMENT(previous_element)) {
-        SBR_ERROR sbrError;
         UCHAR configMode = 0;
         UCHAR configChanged = 0;
 
@@ -944,29 +938,6 @@ static AAC_DECODER_ERROR CAacDecoder_ExtPayloadParse(
 
         configMode |= AC_CM_ALLOC_MEM;
 
-        sbrError = sbrDecoder_InitElement(
-            self->hSbrDecoder, self->streamInfo.aacSampleRate,
-            self->streamInfo.extSamplingRate,
-            self->streamInfo.aacSamplesPerFrame, self->streamInfo.aot,
-            previous_element, elIndex,
-            2, /* Signalize that harmonicSBR shall be ignored in the config
-                  change detection */
-            0, configMode, &configChanged, self->downscaleFactor);
-
-        if (sbrError == SBRDEC_OK) {
-          sbrError = sbrDecoder_Parse(self->hSbrDecoder, hBs,
-                                      self->pDrmBsBuffer, self->drmBsBufferSize,
-                                      count, *count, crcFlag, previous_element,
-                                      elIndex, self->flags[0], self->elFlags);
-          /* Enable SBR for implicit SBR signalling but only if no severe error
-           * happend. */
-          if ((sbrError == SBRDEC_OK) || (sbrError == SBRDEC_PARSE_ERROR)) {
-            self->sbrEnabled = 1;
-          }
-        } else {
-          /* Do not try to apply SBR because initializing the element failed. */
-          self->sbrEnabled = 0;
-        }
         /* Citation from ISO/IEC 14496-3 chapter 4.5.2.1.5.2
         Fill elements containing an extension_payload() with an extension_type
         of EXT_SBR_DATA or EXT_SBR_DATA_CRC shall not contain any other
@@ -978,9 +949,7 @@ static AAC_DECODER_ERROR CAacDecoder_ExtPayloadParse(
         } else {
           /* If this is not a fill element with a known length, we are screwed
            * and further parsing makes no sense. */
-          if (sbrError != SBRDEC_OK) {
-            self->frameOK = 0;
-          }
+          self->frameOK = 0;
         }
       } else {
         error = AAC_DEC_PARSE_ERROR;
@@ -1107,54 +1076,10 @@ static AAC_DECODER_ERROR aacDecoder_ParseExplicitMpsAndSbr(
 
   if ((self->flags[0] & AC_SBR_PRESENT) &&
       (self->flags[0] & (AC_USAC | AC_RSVD50 | AC_ELD | AC_DRM))) {
-    SBR_ERROR err = SBRDEC_OK;
-    int chElIdx, numChElements = el_cnt[ID_SCE] + el_cnt[ID_CPE] +
-                                 el_cnt[ID_LFE] + el_cnt[ID_USAC_SCE] +
-                                 el_cnt[ID_USAC_CPE] + el_cnt[ID_USAC_LFE];
-    INT bitCntTmp = bitCnt;
-
-    if (self->flags[0] & AC_USAC) {
-      chElIdx = numChElements - 1;
-    } else {
-      chElIdx = 0; /* ELD case */
-    }
-
-    for (; chElIdx < numChElements; chElIdx += 1) {
-      MP4_ELEMENT_ID sbrType;
-      SBR_ERROR errTmp;
-      if (self->flags[0] & (AC_USAC)) {
-        FDK_ASSERT((self->elements[element_index] == ID_USAC_SCE) ||
-                   (self->elements[element_index] == ID_USAC_CPE));
-        sbrType = IS_STEREO_SBR(self->elements[element_index],
-                                self->usacStereoConfigIndex[element_index])
-                      ? ID_CPE
-                      : ID_SCE;
-      } else
-        sbrType = self->elements[chElIdx];
-      errTmp = sbrDecoder_Parse(self->hSbrDecoder, bs, self->pDrmBsBuffer,
-                                self->drmBsBufferSize, &bitCnt, -1,
-                                self->flags[0] & AC_SBRCRC, sbrType, chElIdx,
-                                self->flags[0], self->elFlags);
-      if (errTmp != SBRDEC_OK) {
-        err = errTmp;
-        bitCntTmp = bitCnt;
-        bitCnt = 0;
-      }
-    }
-    switch (err) {
-      case SBRDEC_PARSE_ERROR:
-        /* Can not go on parsing because we do not
-            know the length of the SBR extension data. */
-        FDKpushFor(bs, bitCntTmp);
-        bitCnt = 0;
-        break;
-      case SBRDEC_OK:
-        self->sbrEnabled = 1;
-        break;
-      default:
-        self->frameOK = 0;
-        break;
-    }
+    /* Can not go on parsing because we do not
+      know the length of the SBR extension data. */
+    FDKpushFor(bs, bitCnt);
+    bitCnt = 0;
   }
 
   if ((bitCnt > 0) && (self->flags[0] & (AC_USAC | AC_RSVD50))) {
@@ -1827,14 +1752,8 @@ CAacDecoder_Init(HANDLE_AACDECODER self, const CSAudioSpecificConfig *asc,
   }
   self->flags[streamIndex] |= (asc->m_sbrPresentFlag) ? AC_SBR_PRESENT : 0;
   self->flags[streamIndex] |= (asc->m_psPresentFlag) ? AC_PS_PRESENT : 0;
-  if (asc->m_sbrPresentFlag) {
-    self->sbrEnabled = 1;
-    self->sbrEnabledPrev = 1;
-  } else {
-    self->sbrEnabled = 0;
-    self->sbrEnabledPrev = 0;
-  }
-  if (self->sbrEnabled && asc->m_extensionSamplingFrequency) {
+
+  if (asc->m_sbrPresentFlag && asc->m_extensionSamplingFrequency) {
     if (downscaleFactor != 1 && (downscaleFactor)&1) {
       return AAC_DEC_UNSUPPORTED_SAMPLINGRATE; /* SBR needs an even downscale
                                                   factor */
@@ -1944,31 +1863,6 @@ CAacDecoder_Init(HANDLE_AACDECODER self, const CSAudioSpecificConfig *asc,
   /* set AC_USAC_SCFGI3 globally if any usac element uses */
   switch (asc->m_aot) {
     case AOT_USAC:
-      if (self->sbrEnabled) {
-        for (int _el = 0;
-             _el < (int)self->pUsacConfig[streamIndex]->m_usacNumElements;
-             _el++) {
-          int el = elementOffset + _el;
-          if (IS_USAC_CHANNEL_ELEMENT(self->elements[el])) {
-            if (usacStereoConfigIndex < 0) {
-              usacStereoConfigIndex = self->usacStereoConfigIndex[el];
-            } else {
-              if ((usacStereoConfigIndex != self->usacStereoConfigIndex[el]) ||
-                  (self->usacStereoConfigIndex[el] > 0)) {
-                goto bail;
-              }
-            }
-          }
-        }
-
-        if (usacStereoConfigIndex < 0) {
-          goto bail;
-        }
-
-        if (usacStereoConfigIndex == 3) {
-          self->flags[streamIndex] |= AC_USAC_SCFGI3;
-        }
-      }
       break;
     default:
       break;
@@ -1981,39 +1875,11 @@ CAacDecoder_Init(HANDLE_AACDECODER self, const CSAudioSpecificConfig *asc,
     */
     switch (asc->m_aot) {
       case AOT_USAC:
-        if (self->sbrEnabled) {
-          const UCHAR map_sbrRatio_2_nAnaBands[] = {16, 24, 32};
-
-          FDK_ASSERT(asc->m_sc.m_usacConfig.m_sbrRatioIndex > 0);
-          FDK_ASSERT(streamIndex == 0);
-
-          self->qmfDomain.globalConf.nInputChannels_requested = ascChannels;
-          self->qmfDomain.globalConf.nOutputChannels_requested =
-              (usacStereoConfigIndex == 1) ? 2 : ascChannels;
-          self->qmfDomain.globalConf.flags_requested = 0;
-          self->qmfDomain.globalConf.nBandsAnalysis_requested =
-              map_sbrRatio_2_nAnaBands[asc->m_sc.m_usacConfig.m_sbrRatioIndex -
-                                       1];
-          self->qmfDomain.globalConf.nBandsSynthesis_requested = 64;
-          self->qmfDomain.globalConf.nQmfTimeSlots_requested =
-              (asc->m_sc.m_usacConfig.m_sbrRatioIndex == 1) ? 64 : 32;
-          self->qmfDomain.globalConf.nQmfOvTimeSlots_requested =
-              (asc->m_sc.m_usacConfig.m_sbrRatioIndex == 1) ? 12 : 6;
-          self->qmfDomain.globalConf.nQmfProcBands_requested = 64;
-          self->qmfDomain.globalConf.nQmfProcChannels_requested = 1;
-          self->qmfDomain.globalConf.parkChannel =
-              (usacStereoConfigIndex == 3) ? 1 : 0;
-          self->qmfDomain.globalConf.parkChannel_requested =
-              (usacStereoConfigIndex == 3) ? 1 : 0;
-          self->qmfDomain.globalConf.qmfDomainExplicitConfig = 1;
-        }
         break;
       case AOT_ER_AAC_ELD:
         if (self->mpsEnableCurr &&
             asc->m_sc.m_eldSpecificConfig.m_useLdQmfTimeAlign) {
-          SAC_INPUT_CONFIG sac_interface =
-              (self->sbrEnabled && self->hSbrDecoder) ? SAC_INTERFACE_QMF
-                                                      : SAC_INTERFACE_TIME;
+          SAC_INPUT_CONFIG sac_interface = SAC_INTERFACE_TIME;
           mpegSurroundDecoder_ConfigureQmfDomain(
               (CMpegSurroundDecoder *)self->pMpegSurroundDecoder, sac_interface,
               (UINT)self->streamInfo.aacSampleRate, asc->m_aot);
@@ -2625,34 +2491,6 @@ LINKSPEC_CPP AAC_DECODER_ERROR CAacDecoder_DecodeFrame(
           } else {
             self->frameOK = 0;
           }
-          /* Create SBR element for SBR for upsampling for LFE elements,
-             and if SBR was implicitly signaled, because the first frame(s)
-             may not contain SBR payload (broken encoder, bit errors). */
-          if (self->frameOK &&
-              ((self->flags[streamIndex] & AC_SBR_PRESENT) ||
-               (self->sbrEnabled == 1)) &&
-              !(self->flags[streamIndex] &
-                AC_USAC) /* Is done during explicit config set up */
-          ) {
-            SBR_ERROR sbrError;
-            UCHAR configMode = 0;
-            UCHAR configChanged = 0;
-            configMode |= AC_CM_ALLOC_MEM;
-
-            sbrError = sbrDecoder_InitElement(
-                self->hSbrDecoder, self->streamInfo.aacSampleRate,
-                self->streamInfo.extSamplingRate,
-                self->streamInfo.aacSamplesPerFrame, self->streamInfo.aot, type,
-                previous_element_index, 2, /* Signalize that harmonicSBR shall
-                                              be ignored in the config change
-                                              detection */
-                0, configMode, &configChanged, self->downscaleFactor);
-            if (sbrError != SBRDEC_OK) {
-              /* Do not try to apply SBR because initializing the element
-               * failed. */
-              self->sbrEnabled = 0;
-            }
-          }
         }
 
         el_cnt[type]++;
@@ -3047,7 +2885,6 @@ LINKSPEC_CPP AAC_DECODER_ERROR CAacDecoder_DecodeFrame(
               (8) * sizeof(AUDIO_CHANNEL_TYPE)); /* restore */
     FDKmemcpy(self->channelIndices, self->channelIndicesPrev,
               (8) * sizeof(UCHAR)); /* restore */
-    self->sbrEnabled = self->sbrEnabledPrev;
   } else {
     /* store or restore the number of channels and the corresponding info */
     if (self->frameOK && !(flags & AACDEC_CONCEAL)) {
@@ -3056,7 +2893,6 @@ LINKSPEC_CPP AAC_DECODER_ERROR CAacDecoder_DecodeFrame(
                 (8) * sizeof(AUDIO_CHANNEL_TYPE)); /* store */
       FDKmemcpy(self->channelIndicesPrev, self->channelIndices,
                 (8) * sizeof(UCHAR)); /* store */
-      self->sbrEnabledPrev = self->sbrEnabled;
     } else {
       if (self->aacChannels > 0) {
         if ((self->buildUpStatus == AACDEC_RSV60_BUILD_UP_ON) ||
@@ -3071,7 +2907,6 @@ LINKSPEC_CPP AAC_DECODER_ERROR CAacDecoder_DecodeFrame(
                   (8) * sizeof(AUDIO_CHANNEL_TYPE)); /* restore */
         FDKmemcpy(self->channelIndices, self->channelIndicesPrev,
                   (8) * sizeof(UCHAR)); /* restore */
-        self->sbrEnabled = self->sbrEnabledPrev;
       }
     }
   }
@@ -3302,9 +3137,9 @@ LINKSPEC_CPP AAC_DECODER_ERROR CAacDecoder_DecodeFrame(
         self->extGain[0] = (FIXP_DBL)TDL_GAIN_SCALING;
         /* DRC processing */
         aacDecoder_drcApply(
-            self->hDrcInfo, self->hSbrDecoder, pAacDecoderChannelInfo,
+            self->hDrcInfo, pAacDecoderChannelInfo,
             &pAacDecoderStaticChannelInfo->drcData, self->extGain, c,
-            self->streamInfo.aacSamplesPerFrame, self->sbrEnabled
+            self->streamInfo.aacSamplesPerFrame
 
         );
 

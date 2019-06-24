@@ -118,8 +118,6 @@ amm-info@iis.fraunhofer.de
 
 #include "FDK_qmf_domain.h"
 
-#include "sbrdecoder.h"
-
 #include "aacdec_drc.h"
 
 #include "pcmdmx_lib.h"
@@ -151,10 +149,6 @@ typedef struct {
 } CAncData;
 
 typedef enum { NOT_DEFINED = -1, MODE_HQ = 0, MODE_LP = 1 } QMF_MODE;
-
-typedef struct {
-  int bsDelay;
-} SBR_PARAMS;
 
 enum {
   AACDEC_FLUSH_OFF = 0,
@@ -224,8 +218,6 @@ struct AAC_DECODER_INSTANCE {
   UCHAR chMapIndex; /*!< Index to access one line of the channelOutputMapping
                        table. This is required because not all 8 channel
                        configurations have the same output mapping. */
-  INT sbrDataLen;   /*!< Expected length of the SBR remaining in bitbuffer after
-                         the AAC payload has been pared.   */
 
   CProgramConfig pce;
   CStreamInfo
@@ -272,12 +264,7 @@ This structure is allocated once for each CPE. */
                                 supported) ELD downscale factor discovered in
                                 the bitstream */
 
-  HANDLE_SBRDECODER hSbrDecoder; /*!< SBR decoder handle. */
-  UCHAR sbrEnabled;     /*!< flag to store if SBR has been detected     */
-  UCHAR sbrEnabledPrev; /*!< flag to store if SBR has been detected from
-                           previous frame */
   UCHAR psPossible;     /*!< flag to store if PS is possible            */
-  SBR_PARAMS sbrParams; /*!< struct to store all sbr parameters         */
 
   UCHAR *pDrmBsBuffer; /*!< Pointer to dynamic buffer which is used to reverse
                           the bits of the DRM SBR payload */
