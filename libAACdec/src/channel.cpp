@@ -106,12 +106,6 @@ amm-info@iis.fraunhofer.de
 #include "aacdec_tns.h"
 #include "FDK_bitstream.h"
 
-#include "conceal.h"
-
-#include "rvlc.h"
-
-#include "aacdec_hcr.h"
-
 #include "usacdec_lpd.h"
 #include "usacdec_fac.h"
 
@@ -376,9 +370,6 @@ void CChannelElement_Decode(
           ->pCpeStaticData->jointStereoPersistentData.clearSpectralCoeffs = 0;
     }
   }
-
-  CRvlc_ElementCheck(pAacDecoderChannelInfo, pAacDecoderStaticChannelInfo,
-                     flags, el_channels);
 }
 
 void CChannel_CodebookTableInit(
@@ -596,8 +587,8 @@ AAC_DECODER_ERROR CChannelElement_Read(
 
       case scale_factor_data:
         if (flags & AC_ER_RVLC) {
-          /* read RVLC data from bitstream (error sens. cat. 1) */
-          CRvlc_Read(pAacDecoderChannelInfo[ch], hBs);
+          /* RVLC not supported */
+          error = AAC_DEC_DECODE_FRAME_ERROR;
         } else {
           error = CBlock_ReadScaleFactorData(pAacDecoderChannelInfo[ch], hBs,
                                              flags);
@@ -730,15 +721,13 @@ AAC_DECODER_ERROR CChannelElement_Read(
       } break;
       case esc2_rvlc:
         if (flags & AC_ER_RVLC) {
-          CRvlc_Decode(pAacDecoderChannelInfo[ch],
-                       pAacDecoderStaticChannelInfo[ch], hBs);
+          error = AAC_DEC_UNSUPPORTED_FORMAT;
         }
         break;
 
       case esc1_hcr:
         if (flags & AC_ER_HCR) {
-          CHcr_Read(hBs, pAacDecoderChannelInfo[ch],
-                    numberOfChannels == 2 ? ID_CPE : ID_SCE);
+	  error = AAC_DEC_UNSUPPORTED_FORMAT;
         }
         break;
 

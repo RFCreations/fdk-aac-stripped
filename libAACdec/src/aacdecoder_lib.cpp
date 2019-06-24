@@ -107,8 +107,6 @@ amm-info@iis.fraunhofer.de
 #include "tpdec_lib.h"
 #include "FDK_core.h" /* FDK_tools version info */
 
-#include "conceal.h"
-
 #include "aacdec_drc.h"
 
 #include "sac_dec_lib.h"
@@ -280,26 +278,6 @@ static INT aacDecoder_ConfigCallback(void *handle,
     { err = aacDecoder_Config(self, pAscStruct, configMode, configChanged); }
   }
   if (err == AAC_DEC_OK) {
-    /*
-    revert concealment method if either
-       - Interpolation concealment might not be meaningful
-       - Interpolation concealment is not implemented
-    */
-    if ((self->flags[0] & (AC_LD | AC_ELD) &&
-         (self->concealMethodUser == ConcealMethodNone) &&
-         CConcealment_GetDelay(&self->concealCommonData) >
-             0) /* might not be meaningful but allow if user has set it
-                   expicitly */
-        || (self->flags[0] & (AC_USAC | AC_RSVD50 | AC_RSV603DA) &&
-            CConcealment_GetDelay(&self->concealCommonData) >
-                0) /* not implemented */
-    ) {
-      /* Revert to error concealment method Noise Substitution.
-         Because interpolation is not implemented for USAC or
-         the additional delay is unwanted for low delay codecs. */
-      setConcealMethod(self, 1);
-    }
-    aacDecoder_setMetadataExpiry(self, self->metadataExpiry);
     errTp = TRANSPORTDEC_OK;
   } else {
     if (err == AAC_DEC_NEED_TO_RESTART) {
@@ -529,17 +507,12 @@ static AAC_DECODER_ERROR setConcealMethod(
     const HANDLE_AACDECODER self, /*!< Handle of the decoder instance */
     const INT method) {
   AAC_DECODER_ERROR errorStatus = AAC_DEC_OK;
-  CConcealParams *pConcealData = NULL;
   int method_revert = 0;
   HANDLE_AAC_DRC hDrcInfo = NULL;
   HANDLE_PCM_DOWNMIX hPcmDmx = NULL;
-  CConcealmentMethod backupMethod = ConcealMethodNone;
-  int backupDelay = 0;
-  int bsDelay = 0;
 
   /* check decoder handle */
   if (self != NULL) {
-    pConcealData = &self->concealCommonData;
     hDrcInfo = self->hDrcInfo;
     hPcmDmx = self->hPcmUtils;
     if (self->flags[0] & (AC_USAC | AC_RSVD50 | AC_RSV603DA) && method >= 2) {
@@ -555,33 +528,13 @@ static AAC_DECODER_ERROR setConcealMethod(
     }
   }
 
-  /* Get current method/delay */
-  backupMethod = CConcealment_GetMethod(pConcealData);
-  backupDelay = CConcealment_GetDelay(pConcealData);
-
-  /* Be sure to set AAC and SBR concealment method simultaneously! */
-  errorStatus = CConcealment_SetParams(
-      pConcealData,
-      (method_revert == 0) ? (int)method : (int)1,  // concealMethod
-      AACDEC_CONCEAL_PARAM_NOT_SPECIFIED,           // concealFadeOutSlope
-      AACDEC_CONCEAL_PARAM_NOT_SPECIFIED,           // concealFadeInSlope
-      AACDEC_CONCEAL_PARAM_NOT_SPECIFIED,           // concealMuteRelease
-      AACDEC_CONCEAL_PARAM_NOT_SPECIFIED            // concealComfNoiseLevel
-  );
-  if ((errorStatus != AAC_DEC_OK) && (errorStatus != AAC_DEC_INVALID_HANDLE)) {
-    goto bail;
-  }
-
-  /* Get new delay */
-  bsDelay = CConcealment_GetDelay(pConcealData);
-
-  errorStatus = aacDecoder_drcSetParam(hDrcInfo, DRC_BS_DELAY, bsDelay);
+  errorStatus = aacDecoder_drcSetParam(hDrcInfo, DRC_BS_DELAY, 0);
   if ((errorStatus != AAC_DEC_OK) && (errorStatus != AAC_DEC_INVALID_HANDLE)) {
     goto bail;
   }
 
   if (errorStatus == AAC_DEC_OK) {
-    PCMDMX_ERROR err = pcmDmx_SetParam(hPcmDmx, DMX_BS_DATA_DELAY, bsDelay);
+    PCMDMX_ERROR err = pcmDmx_SetParam(hPcmDmx, DMX_BS_DATA_DELAY, 0);
     switch (err) {
       case PCMDMX_INVALID_HANDLE:
         errorStatus = AAC_DEC_INVALID_HANDLE;
@@ -596,15 +549,10 @@ static AAC_DECODER_ERROR setConcealMethod(
 
 bail:
   if ((errorStatus != AAC_DEC_OK) && (errorStatus != AAC_DEC_INVALID_HANDLE)) {
-    /* Revert to the initial state */
-    CConcealment_SetParams(
-        pConcealData, (int)backupMethod, AACDEC_CONCEAL_PARAM_NOT_SPECIFIED,
-        AACDEC_CONCEAL_PARAM_NOT_SPECIFIED, AACDEC_CONCEAL_PARAM_NOT_SPECIFIED,
-        AACDEC_CONCEAL_PARAM_NOT_SPECIFIED);
     /* Revert DRC bitstream delay */
-    aacDecoder_drcSetParam(hDrcInfo, DRC_BS_DELAY, backupDelay);
+    aacDecoder_drcSetParam(hDrcInfo, DRC_BS_DELAY, 0);
     /* Revert PCM mixdown bitstream delay */
-    pcmDmx_SetParam(hPcmDmx, DMX_BS_DATA_DELAY, backupDelay);
+    pcmDmx_SetParam(hPcmDmx, DMX_BS_DATA_DELAY, 0);
   }
 
   return errorStatus;
@@ -834,9 +782,6 @@ LINKSPEC_CPP AAC_DECODER_ERROR aacDecoder_SetParam(
          packed into a helper function which keeps all modules and libs in a
          consistent state even in the case an error occures. */
       errorStatus = setConcealMethod(self, value);
-      if (errorStatus == AAC_DEC_OK) {
-        self->concealMethodUser = (CConcealmentMethod)value;
-      }
       break;
 
     default:
@@ -966,8 +911,7 @@ LINKSPEC_CPP HANDLE_AACDECODER aacDecoder_Open(TRANSPORT_TYPE transportFmt,
   aacDec->limiterEnableCurr = 0;
 
   /* Assure that all modules have same delay */
-  if (setConcealMethod(aacDec,
-                       CConcealment_GetMethod(&aacDec->concealCommonData))) {
+  if (setConcealMethod(aacDec, 0)) {
     err = -1;
     goto bail;
   }
@@ -1359,9 +1303,7 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
           break;
       }
 
-      if ((ErrorStatus != AAC_DEC_OK) || (flags & AACDEC_CONCEAL) ||
-          self->pAacDecoderStaticChannelInfo[0]->concealmentInfo.concealState >
-              ConcealState_FadeIn) {
+      if ((ErrorStatus != AAC_DEC_OK) || (flags & AACDEC_CONCEAL)) {
         self->frameOK = 0; /* if an error has occured do concealment in the SBR
                               decoder too */
       }
@@ -1457,9 +1399,6 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
              domain signal before the QMF synthesis. Therefore the DRC gains
              need to be delayed by the QMF synthesis delay. */
           if (self->mpsEnableCurr) drcDelay = 257;
-          /* Take into account concealment delay */
-          drcDelay += CConcealment_GetDelay(&self->concealCommonData) *
-                      self->streamInfo.frameSize;
 
           for (ch = 0; ch < self->streamInfo.numChannels; ch++) {
             UCHAR mapValue = FDK_chMapDescr_getMapValue(

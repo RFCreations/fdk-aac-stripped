@@ -117,16 +117,11 @@ amm-info@iis.fraunhofer.de
 
 #include "aacdec_pns.h"
 
-#include "aacdec_hcr_types.h"
-#include "rvlc_info.h"
-
 #include "usacdec_acelp.h"
 #include "usacdec_const.h"
 #include "usacdec_rom.h"
 
 #include "ac_arith_coder.h"
-
-#include "conceal_types.h"
 
 #include "aacdec_drc_types.h"
 
@@ -257,7 +252,6 @@ typedef struct {
   ULONG nfRandomSeed; /* seed value for USAC noise filling random generator */
 
   CDrcChannelData drcData;
-  CConcealmentInfo concealmentInfo;
 
   CpePersistentData *pCpeStaticData;
 
@@ -280,11 +274,6 @@ typedef struct {
   shouldBeUnion {
     struct {
       CPulseData PulseData;
-      SHORT aNumLineInSec4Hcr[MAX_SFB_HCR]; /* needed once for all channels
-                                               except for Drm syntax */
-      UCHAR
-      aCodeBooks4Hcr[MAX_SFB_HCR]; /* needed once for all channels except for
-                                      Drm syntax. Same as "aCodeBook" ? */
       SHORT lenOfReorderedSpectralData;
       SCHAR lenOfLongestCodeword;
       SCHAR numberSection;
@@ -324,17 +313,6 @@ typedef struct {
   INT pnsRandomSeed[(8 * 16)];
 
   CJointStereoData jointStereoData; /* One for one element */
-
-  shouldBeUnion {
-    struct {
-      CErHcrInfo erHcrInfo;
-      CErRvlcInfo erRvlcInfo;
-      SHORT aRvlcScfEsc[RVLC_MAX_SFB]; /* needed once for all channels */
-      SHORT aRvlcScfFwd[RVLC_MAX_SFB]; /* needed once for all channels */
-      SHORT aRvlcScfBwd[RVLC_MAX_SFB]; /* needed once for all channels */
-    } aac;
-  }
-  overlay;
 
 } CAacDecoderCommonData;
 

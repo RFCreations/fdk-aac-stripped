@@ -111,8 +111,6 @@ amm-info@iis.fraunhofer.de
 #include "usacdec_acelp.h"
 #include "overlapadd.h"
 
-#include "conceal.h"
-
 #include "block.h"
 
 #define SF_PITCH_TRACK 6
@@ -1210,8 +1208,7 @@ AAC_DECODER_ERROR CLpdChannelStream_Read(
                             : &lg_table_ccfl[1][lg_table_offset];
   int last_lpc_lost = pAacDecoderStaticChannelInfo->last_lpc_lost;
 
-  int last_frame_ok = CConcealment_GetLastFrameOk(
-      &pAacDecoderStaticChannelInfo->concealmentInfo, 1);
+  int last_frame_ok = 1;
 
   INT i_offset;
   UINT samplingRate;
@@ -1392,13 +1389,7 @@ AAC_DECODER_ERROR CLpdChannelStream_Read(
     }
   }
 
-  if (!CConcealment_GetLastFrameOk(
-          &pAacDecoderStaticChannelInfo->concealmentInfo, 1)) {
-    E_LPC_f_lsp_a_conversion(
-        pAacDecoderChannelInfo->data.usac.lsp_coeff[0],
-        pAacDecoderChannelInfo->data.usac.lp_coeff[0],
-        &pAacDecoderChannelInfo->data.usac.lp_coeff_exp[0]);
-  } else if (pAacDecoderStaticChannelInfo->last_lpd_mode != 0) {
+  if (pAacDecoderStaticChannelInfo->last_lpd_mode != 0) {
     if (pAacDecoderStaticChannelInfo->last_lpd_mode == 255) {
       /* We need it for TCX decoding or ACELP excitation update */
       E_LPC_f_lsp_a_conversion(
@@ -1426,9 +1417,7 @@ AAC_DECODER_ERROR CLpdChannelStream_Read(
           FD_SHORT;
       pAacDecoderChannelInfo->data.usac.lpd_mode_last = 255;
 
-      if ((pAacDecoderStaticChannelInfo->last_core_mode != FD_SHORT) &&
-          CConcealment_GetLastFrameOk(
-              &pAacDecoderStaticChannelInfo->concealmentInfo, 1)) {
+      if ((pAacDecoderStaticChannelInfo->last_core_mode != FD_SHORT)) {
         /* USAC Conformance document:
            short_fac_flag   shall be encoded with a value of 1 if the
            window_sequence of the previous frame was 2 (EIGHT_SHORT_SEQUENCE).
@@ -1604,8 +1593,7 @@ AAC_DECODER_ERROR CLpd_RenderTimeSignal(
       return AAC_DEC_UNKNOWN;
   }
 
-  last_frame_lost = !CConcealment_GetLastFrameOk(
-      &pAacDecoderStaticChannelInfo->concealmentInfo, 0);
+  last_frame_lost = 0;
 
   /* Maintain LPD mode from previous frame */
   if ((pAacDecoderStaticChannelInfo->last_core_mode == FD_LONG) ||

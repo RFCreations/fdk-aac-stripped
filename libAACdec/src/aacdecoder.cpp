@@ -163,16 +163,11 @@ amm-info@iis.fraunhofer.de
 
 #include "sac_dec_lib.h"
 
-#include "aacdec_hcr.h"
-#include "rvlc.h"
-
 #include "usacdec_lpd.h"
 
 #include "ac_arith_coder.h"
 
 #include "tpdec_lib.h"
-
-#include "conceal.h"
 
 #include "FDK_crc.h"
 #define PS_IS_EXPLICITLY_DISABLED(aot, flags) \
@@ -1191,10 +1186,6 @@ LINKSPEC_CPP HANDLE_AACDECODER CAacDecoder_Open(
   /* initialize progam config */
   CProgramConfig_Init(&self->pce);
 
-  /* initialize error concealment common data */
-  CConcealment_InitCommonData(&self->concealCommonData);
-  self->concealMethodUser = ConcealMethodNone; /* undefined -> auto mode */
-
   self->hDrcInfo = GetDrcInfo();
   if (self->hDrcInfo == NULL) {
     goto bail;
@@ -1202,8 +1193,7 @@ LINKSPEC_CPP HANDLE_AACDECODER CAacDecoder_Open(
   /* Init common DRC structure */
   aacDecoder_drcInit(self->hDrcInfo);
   /* Set default frame delay */
-  aacDecoder_drcSetParam(self->hDrcInfo, DRC_BS_DELAY,
-                         CConcealment_GetDelay(&self->concealCommonData));
+  aacDecoder_drcSetParam(self->hDrcInfo, DRC_BS_DELAY, 0);
 
   self->workBufferCore2 = GetWorkBufferCore2();
   if (self->workBufferCore2 == NULL) goto bail;
@@ -2085,15 +2075,6 @@ CAacDecoder_Init(HANDLE_AACDECODER self, const CSAudioSpecificConfig *asc,
             if (self->pAacDecoderStaticChannelInfo[ch]->pCpeStaticData !=
                 NULL) {
               self->pAacDecoderStaticChannelInfo[ch]
-                  ->pCpeStaticData->jointStereoPersistentData
-                  .spectralCoeffs[ch2] =
-                  self->pAacDecoderStaticChannelInfo[ch]
-                      ->concealmentInfo.spectralCoefficient;
-              self->pAacDecoderStaticChannelInfo[ch]
-                  ->pCpeStaticData->jointStereoPersistentData.specScale[ch2] =
-                  self->pAacDecoderStaticChannelInfo[ch]
-                      ->concealmentInfo.specScale;
-              self->pAacDecoderStaticChannelInfo[ch]
                   ->pCpeStaticData->jointStereoPersistentData.scratchBuffer =
                   (FIXP_DBL *)self->pTimeData2;
             }
@@ -2193,12 +2174,6 @@ CAacDecoder_Init(HANDLE_AACDECODER self, const CSAudioSpecificConfig *asc,
       /* Delete mixdown metadata from the past */
       pcmDmx_Reset(self->hPcmUtils, PCMDMX_RESET_BS_DATA);
 
-      /* Reset concealment only if ASC changed. Otherwise it will be done with
-         any config callback. E.g. every time the LATM SMC is present. */
-      CConcealment_InitChannelData(
-          &self->pAacDecoderStaticChannelInfo[ch]->concealmentInfo,
-          &self->concealCommonData, initRenderMode,
-          self->streamInfo.aacSamplesPerFrame);
       ch++;
       chIdx++;
     }
@@ -2336,12 +2311,6 @@ LINKSPEC_CPP AAC_DECODER_ERROR CAacDecoder_DecodeFrame(
       int ch;
       /* Clear history */
       for (ch = 0; ch < self->aacChannels; ch++) {
-        /* Reset concealment */
-        CConcealment_InitChannelData(
-            &self->pAacDecoderStaticChannelInfo[ch]->concealmentInfo,
-            &self->concealCommonData,
-            self->pAacDecoderChannelInfo[0]->renderMode,
-            self->streamInfo.aacSamplesPerFrame);
         /* Clear overlap-add buffers to avoid clicks. */
         FDKmemclear(self->pAacDecoderStaticChannelInfo[ch]->pOverlapBuffer,
                     OverlapBufferSize * sizeof(FIXP_DBL));
@@ -2402,15 +2371,6 @@ LINKSPEC_CPP AAC_DECODER_ERROR CAacDecoder_DecodeFrame(
           /* Robustness check */
           if (ch >= self->aacChannels) {
             return AAC_DEC_UNKNOWN;
-          }
-
-          /* if last frame was broken and this frame is no independent frame,
-           * correct decoding is impossible we need to trigger concealment */
-          if ((CConcealment_GetLastFrameOk(
-                   &self->pAacDecoderStaticChannelInfo[ch]->concealmentInfo,
-                   1) == 0) &&
-              !(self->flags[streamIndex] & AC_INDEP)) {
-            self->frameOK = 0;
           }
           ch++;
         }
@@ -3081,13 +3041,8 @@ LINKSPEC_CPP AAC_DECODER_ERROR CAacDecoder_DecodeFrame(
          * following concealment method, mark the frame as erroneous */
         {
           CIcsInfo *pIcsInfo = &pAacDecoderChannelInfo->icsInfo;
-          CConcealmentInfo *hConcealmentInfo =
-              &pAacDecoderStaticChannelInfo->concealmentInfo;
           const int mute_release_active =
-              (self->frameOK && !(flags & AACDEC_CONCEAL)) &&
-              ((hConcealmentInfo->concealState >= ConcealState_Mute) &&
-               (hConcealmentInfo->cntValidFrames + 1 <=
-                hConcealmentInfo->pConcealParams->numMuteReleaseFrames));
+              (self->frameOK && !(flags & AACDEC_CONCEAL));
           const int icsIsInvalid = (GetScaleFactorBandsTransmitted(pIcsInfo) >
                                     GetScaleFactorBandsTotal(pIcsInfo));
           const int icsInfoUsedinFadeOut =
@@ -3096,29 +3051,6 @@ LINKSPEC_CPP AAC_DECODER_ERROR CAacDecoder_DecodeFrame(
           if (icsInfoUsedinFadeOut && icsIsInvalid && !mute_release_active) {
             self->frameOK = 0;
           }
-        }
-
-        /*
-          Conceal defective spectral data
-        */
-        {
-          CAacDecoderChannelInfo **ppAacDecoderChannelInfo =
-              &pAacDecoderChannelInfo;
-          CAacDecoderStaticChannelInfo **ppAacDecoderStaticChannelInfo =
-              &pAacDecoderStaticChannelInfo;
-          {
-            concealApplyReturnCode = CConcealment_Apply(
-                &(*ppAacDecoderStaticChannelInfo)->concealmentInfo,
-                *ppAacDecoderChannelInfo, *ppAacDecoderStaticChannelInfo,
-                &self->samplingRateInfo[streamIndex],
-                self->streamInfo.aacSamplesPerFrame,
-                pAacDecoderStaticChannelInfo->last_lpd_mode,
-                (self->frameOK && !(flags & AACDEC_CONCEAL)),
-                self->flags[streamIndex]);
-          }
-        }
-        if (concealApplyReturnCode == -1) {
-          frameOk_butConceal = 1;
         }
 
         if (flags & (AACDEC_INTR)) {
@@ -3191,20 +3123,6 @@ LINKSPEC_CPP AAC_DECODER_ERROR CAacDecoder_DecodeFrame(
               ErrorStatus = AAC_DEC_UNKNOWN;
               break;
           }
-        /* TimeDomainFading */
-        if (!CConceal_TDFading_Applied[c]) {
-          CConceal_TDFading_Applied[c] = CConcealment_TDFading(
-              self->streamInfo.aacSamplesPerFrame,
-              &self->pAacDecoderStaticChannelInfo[c], pTimeData + offset, 0);
-          if (c + 1 < (8) && c < aacChannels - 1) {
-            /* update next TDNoise Seed to avoid muting in case of Parametric
-             * Stereo */
-            self->pAacDecoderStaticChannelInfo[c + 1]
-                ->concealmentInfo.TDNoiseSeed =
-                self->pAacDecoderStaticChannelInfo[c]
-                    ->concealmentInfo.TDNoiseSeed;
-          }
-        }
       }
     }
 
@@ -3248,11 +3166,6 @@ LINKSPEC_CPP AAC_DECODER_ERROR CAacDecoder_DecodeFrame(
       self->flags[streamIndex] |= AC_DRC_PRESENT;
     }
   }
-
-  /* Add additional concealment delay */
-  self->streamInfo.outputDelay +=
-      CConcealment_GetDelay(&self->concealCommonData) *
-      self->streamInfo.aacSamplesPerFrame;
 
   /* Map DRC data to StreamInfo structure */
   aacDecoder_drcGetInfo(self->hDrcInfo, &self->streamInfo.drcPresMode,

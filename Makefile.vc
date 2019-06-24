@@ -34,9 +34,6 @@ AACDEC_SRC = \
     libAACdec/src/aac_ram.cpp \
     libAACdec/src/aac_rom.cpp \
     libAACdec/src/aacdec_drc.cpp \
-    libAACdec/src/aacdec_hcr.cpp \
-    libAACdec/src/aacdec_hcr_bit.cpp \
-    libAACdec/src/aacdec_hcrs.cpp \
     libAACdec/src/aacdec_pns.cpp \
     libAACdec/src/aacdec_tns.cpp \
     libAACdec/src/aacdecoder.cpp \
@@ -44,12 +41,8 @@ AACDEC_SRC = \
     libAACdec/src/block.cpp \
     libAACdec/src/channel.cpp \
     libAACdec/src/channelinfo.cpp \
-    libAACdec/src/conceal.cpp \
     libAACdec/src/ldfiltbank.cpp \
     libAACdec/src/pulsedata.cpp \
-    libAACdec/src/rvlc.cpp \
-    libAACdec/src/rvlcbit.cpp \
-    libAACdec/src/rvlcconceal.cpp \
     libAACdec/src/stereo.cpp \
     libAACdec/src/usacdec_ace_d4t64.cpp \
     libAACdec/src/usacdec_ace_ltp.cpp \
