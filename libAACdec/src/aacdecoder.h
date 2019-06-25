@@ -276,17 +276,6 @@ This structure is allocated once for each CPE. */
   HANDLE_AAC_DRC hDrcInfo; /*!< handle to DRC data structure               */
   INT metadataExpiry;      /*!< Metadata expiry time in milli-seconds.     */
 
-  void *pMpegSurroundDecoder; /*!< pointer to mpeg surround decoder structure */
-  UCHAR mpsEnableUser;        /*!< MPS enable user flag                       */
-  UCHAR mpsEnableCurr;        /*!< MPS enable decoder state                   */
-  UCHAR mpsApplicable;        /*!< MPS applicable                             */
-  SCHAR mpsOutputMode; /*!< setting: normal = 0, binaural = 1, stereo = 2, 5.1ch
-                          = 3 */
-  INT mpsOutChannelsLast; /*!< The amount of channels returned by the last
-                             successful MPS decoder call. */
-  INT mpsFrameSizeLast;   /*!< The frame length returned by the last successful
-                             MPS decoder call. */
-
   CAncData ancData; /*!< structure to handle ancillary data         */
 
   HANDLE_PCM_DOWNMIX hPcmUtils; /*!< privat data for the PCM utils. */

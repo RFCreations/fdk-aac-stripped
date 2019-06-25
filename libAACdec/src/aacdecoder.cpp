@@ -161,8 +161,6 @@ amm-info@iis.fraunhofer.de
 
 #include "aacdec_pns.h"
 
-#include "sac_dec_lib.h"
-
 #include "usacdec_lpd.h"
 
 #include "ac_arith_coder.h"
@@ -198,47 +196,6 @@ void CAacDecoder_SyncQmfMode(HANDLE_AACDECODER self) {
       self->qmfModeCurr = MODE_HQ;
     } else {
       self->qmfModeCurr = MODE_LP;
-    }
-  }
-
-  if (self->mpsEnableCurr) {
-    if (IS_LOWDELAY(self->streamInfo.aot) &&
-        (self->qmfModeCurr == MODE_LP)) { /* Overrule user requested QMF mode */
-      self->qmfModeCurr = MODE_HQ;
-    }
-    /* Set and check if MPS decoder allows the current mode */
-    switch (mpegSurroundDecoder_SetParam(
-        (CMpegSurroundDecoder *)self->pMpegSurroundDecoder,
-        SACDEC_PARTIALLY_COMPLEX, self->qmfModeCurr == MODE_LP)) {
-      case MPS_OK:
-        break;
-      case MPS_INVALID_PARAMETER: { /* Only one mode supported. Find out which
-                                       one: */
-        LIB_INFO libInfo[FDK_MODULE_LAST];
-        UINT mpsCaps;
-
-        FDKinitLibInfo(libInfo);
-        mpegSurroundDecoder_GetLibInfo(libInfo);
-        mpsCaps = FDKlibInfo_getCapabilities(libInfo, FDK_MPSDEC);
-
-        if (((mpsCaps & CAPF_MPS_LP) && (self->qmfModeCurr == MODE_LP)) ||
-            ((mpsCaps & CAPF_MPS_HQ) &&
-             (self->qmfModeCurr ==
-              MODE_HQ))) { /* MPS decoder does support the requested mode. */
-          break;
-        }
-      }
-        FDK_FALLTHROUGH;
-      default:
-        if (self->qmfModeUser == NOT_DEFINED) {
-          /* Revert in case mpegSurroundDecoder_SetParam() fails. */
-          self->qmfModeCurr =
-              (self->qmfModeCurr == MODE_LP) ? MODE_HQ : MODE_LP;
-        } else {
-          /* in case specific mode was requested we disable MPS and playout the
-           * downmix */
-          self->mpsEnableCurr = 0;
-        }
     }
   }
 
@@ -876,45 +833,6 @@ static AAC_DECODER_ERROR CAacDecoder_ExtPayloadParse(
           goto bail;
         }
 
-        /* Handle SBR dual rate case */
-        if (self->streamInfo.extSamplingRate != 0) {
-          mpsSampleRate = self->streamInfo.extSamplingRate;
-          mpsFrameSize = self->streamInfo.aacSamplesPerFrame *
-                         (self->streamInfo.extSamplingRate /
-                          self->streamInfo.aacSampleRate);
-        } else {
-          mpsSampleRate = self->streamInfo.aacSampleRate;
-          mpsFrameSize = self->streamInfo.aacSamplesPerFrame;
-        }
-        /* Setting of internal MPS state; may be reset in
-           CAacDecoder_SyncQmfMode if decoder is unable to decode with user
-           defined qmfMode */
-        if (!(self->flags[0] & (AC_USAC | AC_RSVD50 | AC_ELD))) {
-          self->mpsEnableCurr = self->mpsEnableUser;
-        }
-        if (self->mpsEnableCurr) {
-          if (!self->qmfDomain.globalConf.qmfDomainExplicitConfig) {
-            /* if not done yet, allocate full MPEG Surround decoder instance */
-            if (mpegSurroundDecoder_IsFullMpegSurroundDecoderInstanceAvailable(
-                    (CMpegSurroundDecoder *)self->pMpegSurroundDecoder) ==
-                SAC_INSTANCE_NOT_FULL_AVAILABLE) {
-              if (mpegSurroundDecoder_Open(
-                      (CMpegSurroundDecoder **)&self->pMpegSurroundDecoder, -1,
-                      &self->qmfDomain)) {
-                return AAC_DEC_OUT_OF_MEMORY;
-              }
-            }
-          }
-          err = mpegSurroundDecoder_Parse(
-              (CMpegSurroundDecoder *)self->pMpegSurroundDecoder, hBs, count,
-              self->streamInfo.aot, mpsSampleRate, mpsFrameSize,
-              self->flags[0] & AC_INDEP);
-          if (err == MPS_OK) {
-            self->flags[0] |= AC_MPS_PRESENT;
-          } else {
-            error = AAC_DEC_PARSE_ERROR;
-          }
-        }
         /* Skip any trailing bytes */
         FDKpushFor(hBs, *count);
         *count = 0;
@@ -1080,15 +998,8 @@ static AAC_DECODER_ERROR aacDecoder_ParseExplicitMpsAndSbr(
   if ((bitCnt > 0) && (self->flags[0] & (AC_USAC | AC_RSVD50))) {
     if ((self->flags[0] & AC_MPS_PRESENT) ||
         (self->elFlags[element_index] & AC_EL_USAC_MPS212)) {
-      int err;
-
-      err = mpegSurroundDecoder_ParseNoHeader(
-          (CMpegSurroundDecoder *)self->pMpegSurroundDecoder, bs, &bitCnt,
-          self->flags[0] & AC_INDEP);
-      if (err != MPS_OK) {
-        self->frameOK = 0;
-        ErrorStatus = AAC_DEC_PARSE_ERROR;
-      }
+      self->frameOK = 0;
+      ErrorStatus = AAC_DEC_PARSE_ERROR;
     }
   }
 
@@ -1581,58 +1492,6 @@ CAacDecoder_Init(HANDLE_AACDECODER self, const CSAudioSpecificConfig *asc,
             asc->m_sc.m_usacConfig.m_usacNumElements;
       }
 
-      self->mpsEnableCurr = 0;
-      for (int _el = 0;
-           _el < (int)self->pUsacConfig[streamIndex]->m_usacNumElements;
-           _el++) {
-        int el = _el + elementOffset;
-        if (self->elements[el] !=
-            self->pUsacConfig[streamIndex]->element[_el].usacElementType) {
-          ascChanged = 1;
-        }
-        if (self->usacStereoConfigIndex[el] !=
-            asc->m_sc.m_usacConfig.element[_el].m_stereoConfigIndex) {
-          ascChanged = 1;
-        }
-        if (configMode & AC_CM_ALLOC_MEM) {
-          self->elements[el] =
-              self->pUsacConfig[streamIndex]->element[_el].usacElementType;
-          /* for Unified Stereo Coding */
-          self->usacStereoConfigIndex[el] =
-              asc->m_sc.m_usacConfig.element[_el].m_stereoConfigIndex;
-          if (self->elements[el] == ID_USAC_CPE) {
-            self->mpsEnableCurr |= self->usacStereoConfigIndex[el] ? 1 : 0;
-          }
-        }
-
-        self->elFlags[el] |=
-            (asc->m_sc.m_usacConfig.element[_el].m_noiseFilling)
-                ? AC_EL_USAC_NOISE
-                : 0;
-        self->elFlags[el] |=
-            (asc->m_sc.m_usacConfig.element[_el].m_stereoConfigIndex > 0)
-                ? AC_EL_USAC_MPS212
-                : 0;
-        self->elFlags[el] |= (asc->m_sc.m_usacConfig.element[_el].m_interTes)
-                                 ? AC_EL_USAC_ITES
-                                 : 0;
-        self->elFlags[el] |=
-            (asc->m_sc.m_usacConfig.element[_el].m_pvc) ? AC_EL_USAC_PVC : 0;
-        self->elFlags[el] |=
-            (asc->m_sc.m_usacConfig.element[_el].usacElementType == ID_USAC_LFE)
-                ? AC_EL_USAC_LFE
-                : 0;
-        self->elFlags[el] |=
-            (asc->m_sc.m_usacConfig.element[_el].usacElementType == ID_USAC_LFE)
-                ? AC_EL_LFE
-                : 0;
-        if ((asc->m_sc.m_usacConfig.element[_el].usacElementType ==
-             ID_USAC_CPE) &&
-            ((self->usacStereoConfigIndex[el] == 0))) {
-          self->elFlags[el] |= AC_EL_USAC_CP_POSSIBLE;
-        }
-      }
-
       self->hasAudioPreRoll = 0;
       if (self->pUsacConfig[streamIndex]->m_usacNumElements) {
         self->hasAudioPreRoll = asc->m_sc.m_usacConfig.element[0]
@@ -1764,7 +1623,6 @@ CAacDecoder_Init(HANDLE_AACDECODER self, const CSAudioSpecificConfig *asc,
   self->flags[streamIndex] |= (asc->m_hcrFlag) ? AC_ER_HCR : 0;
 
   if (asc->m_aot == AOT_ER_AAC_ELD) {
-    self->mpsEnableCurr = 0;
     self->flags[streamIndex] |= AC_ELD;
     self->flags[streamIndex] |=
         (asc->m_sbrPresentFlag)
@@ -1776,9 +1634,7 @@ CAacDecoder_Init(HANDLE_AACDECODER self, const CSAudioSpecificConfig *asc,
     self->flags[streamIndex] |=
         (asc->m_sc.m_eldSpecificConfig.m_useLdQmfTimeAlign) ? AC_MPS_PRESENT
                                                             : 0;
-    if (self->mpsApplicable) {
-      self->mpsEnableCurr = asc->m_sc.m_eldSpecificConfig.m_useLdQmfTimeAlign;
-    }
+
   }
   self->flags[streamIndex] |= (asc->m_aot == AOT_ER_AAC_LD) ? AC_LD : 0;
   self->flags[streamIndex] |= (asc->m_epConfig >= 0) ? AC_ER : 0;
@@ -1867,14 +1723,6 @@ CAacDecoder_Init(HANDLE_AACDECODER self, const CSAudioSpecificConfig *asc,
       case AOT_USAC:
         break;
       case AOT_ER_AAC_ELD:
-        if (self->mpsEnableCurr &&
-            asc->m_sc.m_eldSpecificConfig.m_useLdQmfTimeAlign) {
-          SAC_INPUT_CONFIG sac_interface = SAC_INTERFACE_TIME;
-          mpegSurroundDecoder_ConfigureQmfDomain(
-              (CMpegSurroundDecoder *)self->pMpegSurroundDecoder, sac_interface,
-              (UINT)self->streamInfo.aacSampleRate, asc->m_aot);
-          self->qmfDomain.globalConf.qmfDomainExplicitConfig = 1;
-        }
         break;
       default:
         self->qmfDomain.globalConf.qmfDomainExplicitConfig =
@@ -3128,8 +2976,6 @@ LINKSPEC_CPP AAC_DECODER_ERROR CAacDecoder_DecodeFrame(
 
     if (self->flags[streamIndex] & AC_USAC) {
       int bsPseudoLr = 0;
-      mpegSurroundDecoder_IsPseudoLR(
-          (CMpegSurroundDecoder *)self->pMpegSurroundDecoder, &bsPseudoLr);
       /* ISO/IEC 23003-3, 7.11.2.6 Modification of core decoder output (pseudo
        * LR) */
       if ((aacChannels == 2) && bsPseudoLr) {

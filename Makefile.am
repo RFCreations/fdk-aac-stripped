@@ -6,8 +6,6 @@ AM_CPPFLAGS = \
     -I$(top_srcdir)/libAACenc/include \
     -I$(top_srcdir)/libArithCoding/include \
     -I$(top_srcdir)/libDRCdec/include \
-    -I$(top_srcdir)/libSACdec/include \
-    -I$(top_srcdir)/libSACenc/include \
     -I$(top_srcdir)/libMpegTPDec/include \
     -I$(top_srcdir)/libMpegTPEnc/include \
     -I$(top_srcdir)/libSYS/include \
@@ -89,7 +87,6 @@ AACENC_SRC = \
     libAACenc/src/line_pe.cpp \
     libAACenc/src/metadata_compressor.cpp \
     libAACenc/src/metadata_main.cpp \
-    libAACenc/src/mps_main.cpp \
     libAACenc/src/ms_stereo.cpp \
     libAACenc/src/noisedet.cpp \
     libAACenc/src/pnsparam.cpp \
@@ -159,35 +156,6 @@ PCMUTILS_SRC = \
     libPCMutils/src/pcm_utils.cpp \
     libPCMutils/src/pcmdmx_lib.cpp
 
-SACDEC_SRC = \
-    libSACdec/src/sac_bitdec.cpp \
-    libSACdec/src/sac_calcM1andM2.cpp \
-    libSACdec/src/sac_dec.cpp \
-    libSACdec/src/sac_dec_conceal.cpp \
-    libSACdec/src/sac_dec_lib.cpp \
-    libSACdec/src/sac_process.cpp \
-    libSACdec/src/sac_qmf.cpp \
-    libSACdec/src/sac_reshapeBBEnv.cpp \
-    libSACdec/src/sac_rom.cpp \
-    libSACdec/src/sac_smoothing.cpp \
-    libSACdec/src/sac_stp.cpp \
-    libSACdec/src/sac_tsd.cpp
-
-SACENC_SRC = \
-    libSACenc/src/sacenc_bitstream.cpp \
-    libSACenc/src/sacenc_delay.cpp \
-    libSACenc/src/sacenc_dmx_tdom_enh.cpp \
-    libSACenc/src/sacenc_filter.cpp \
-    libSACenc/src/sacenc_framewindowing.cpp \
-    libSACenc/src/sacenc_huff_tab.cpp \
-    libSACenc/src/sacenc_lib.cpp \
-    libSACenc/src/sacenc_nlc_enc.cpp \
-    libSACenc/src/sacenc_onsetdetect.cpp \
-    libSACenc/src/sacenc_paramextract.cpp \
-    libSACenc/src/sacenc_staticgain.cpp \
-    libSACenc/src/sacenc_tree.cpp \
-    libSACenc/src/sacenc_vectorfunctions.cpp
-
 SYS_SRC = \
     libSYS/src/genericStds.cpp \
     libSYS/src/syslib_channelMapDescr.cpp
@@ -197,7 +165,6 @@ libfdk_aac_la_SOURCES = \
     $(ARITHCODING_SRC) \
     $(DRCDEC_SRC) \
     $(MPEGTPDEC_SRC) $(MPEGTPENC_SRC) \
-    $(SACDEC_SRC) $(SACENC_SRC) \
     $(PCMUTILS_SRC) $(FDK_SRC) $(SYS_SRC)
 
 EXTRA_DIST = \
@@ -217,10 +184,6 @@ EXTRA_DIST = \
     $(top_srcdir)/libArithCoding/include/*.h \
     $(top_srcdir)/libDRCdec/include/*.h \
     $(top_srcdir)/libDRCdec/src/*.h \
-    $(top_srcdir)/libSACdec/include/*.h \
-    $(top_srcdir)/libSACdec/src/*.h \
-    $(top_srcdir)/libSACenc/include/*.h \
-    $(top_srcdir)/libSACenc/src/*.h \
     $(top_srcdir)/libSYS/include/*.h \
     $(top_srcdir)/libPCMutils/include/*.h \
     $(top_srcdir)/libPCMutils/src/*.h \

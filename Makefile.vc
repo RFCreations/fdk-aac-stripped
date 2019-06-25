@@ -21,8 +21,6 @@ AM_CPPFLAGS = \
     -IlibAACenc/include \
     -IlibArithCoding/include \
     -IlibDRCdec/include \
-    -IlibSACdec/include \
-    -IlibSACenc/include \
     -IlibMpegTPDec/include \
     -IlibMpegTPEnc/include \
     -IlibSYS/include \
@@ -73,7 +71,6 @@ AACENC_SRC = \
     libAACenc/src/line_pe.cpp \
     libAACenc/src/metadata_compressor.cpp \
     libAACenc/src/metadata_main.cpp \
-    libAACenc/src/mps_main.cpp \
     libAACenc/src/ms_stereo.cpp \
     libAACenc/src/noisedet.cpp \
     libAACenc/src/pnsparam.cpp \
@@ -143,35 +140,6 @@ PCMUTILS_SRC = \
     libPCMutils/src/pcm_utils.cpp \
     libPCMutils/src/pcmdmx_lib.cpp
 
-SACDEC_SRC = \
-    libSACdec/src/sac_bitdec.cpp \
-    libSACdec/src/sac_calcM1andM2.cpp \
-    libSACdec/src/sac_dec.cpp \
-    libSACdec/src/sac_dec_conceal.cpp \
-    libSACdec/src/sac_dec_lib.cpp \
-    libSACdec/src/sac_process.cpp \
-    libSACdec/src/sac_qmf.cpp \
-    libSACdec/src/sac_reshapeBBEnv.cpp \
-    libSACdec/src/sac_rom.cpp \
-    libSACdec/src/sac_smoothing.cpp \
-    libSACdec/src/sac_stp.cpp \
-    libSACdec/src/sac_tsd.cpp
-
-SACENC_SRC = \
-    libSACenc/src/sacenc_bitstream.cpp \
-    libSACenc/src/sacenc_delay.cpp \
-    libSACenc/src/sacenc_dmx_tdom_enh.cpp \
-    libSACenc/src/sacenc_filter.cpp \
-    libSACenc/src/sacenc_framewindowing.cpp \
-    libSACenc/src/sacenc_huff_tab.cpp \
-    libSACenc/src/sacenc_lib.cpp \
-    libSACenc/src/sacenc_nlc_enc.cpp \
-    libSACenc/src/sacenc_onsetdetect.cpp \
-    libSACenc/src/sacenc_paramextract.cpp \
-    libSACenc/src/sacenc_staticgain.cpp \
-    libSACenc/src/sacenc_tree.cpp \
-    libSACenc/src/sacenc_vectorfunctions.cpp
-
 SYS_SRC = \
     libSYS/src/genericStds.cpp \
     libSYS/src/syslib_channelMapDescr.cpp
@@ -181,7 +149,6 @@ libfdk_aac_SOURCES = \
     $(ARITHCODING_SRC) \
     $(DRCDEC_SRC) \
     $(MPEGTPDEC_SRC) $(MPEGTPENC_SRC) \
-    $(SACDEC_SRC) $(SACENC_SRC) \
     $(PCMUTILS_SRC) $(FDK_SRC) $(SYS_SRC)
 
 
@@ -227,8 +194,6 @@ clean:
 	del /f libMpegTPDec\src\*.obj 2>NUL
 	del /f libMpegTPEnc\src\*.obj 2>NUL
 	del /f libPCMutils\src\*.obj 2>NUL
-	del /f libSACdec\src\*.obj 2>NUL
-	del /f libSACenc\src\*.obj 2>NUL
 	del /f libSYS\src\*.obj 2>NUL
 
 install: $(INST_DIRS)

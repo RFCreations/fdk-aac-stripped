@@ -130,8 +130,6 @@ amm-info@iis.fraunhofer.de
 #include "tpenc_lib.h"
 
 #include "metadata_main.h"
-#include "mps_main.h"
-#include "sacenc_lib.h"
 
 #define SBL(fl) \
   (fl /         \
@@ -222,8 +220,6 @@ struct AACENCODER {
   INT metaDataAllowed; /* Signal whether chosen configuration allows metadata.
                           Necessary for delay compensation. Metadata mode is a
                           separate parameter. */
-
-  HANDLE_MPS_ENCODER hMpsEnc;
 
   /* Transport */
   HANDLE_TRANSPORTENC hTpEnc;
@@ -541,14 +537,6 @@ static INT aacEncoder_LimitBitrate(const HANDLE_TRANSPORTENC hTpEnc,
                                    nChannels, cm.nChannelsEff, bitRate, -1,
                                    NULL, AACENC_BR_MODE_INVALID, nSubFrames);
 
-  /* Limit bit rate in respect to available MPS modes if active */
-  if ((aot == AOT_ER_AAC_ELD) && (syntaxFlags & AC_LD_MPS) &&
-      (channelMode == MODE_1)) {
-    bitRate = FDK_MpegsEnc_GetClosestBitRate(
-        aot, MODE_212, samplingRate, 0,
-        bitRate);
-  }
-
   return bitRate;
 }
 
@@ -863,17 +851,6 @@ static AACENC_ERROR FDKaacEnc_AdjustEncSettings(HANDLE_AACENCODER hAacEncoder,
   return err;
 }
 
-INT aacenc_SscCallback(void *self, HANDLE_FDK_BITSTREAM hBs,
-                       const AUDIO_OBJECT_TYPE coreCodec,
-                       const INT samplingRate, const INT frameSize,
-                       const INT stereoConfigIndex,
-                       const INT coreSbrFrameLengthIndex, const INT configBytes,
-                       const UCHAR configMode, UCHAR *configChanged) {
-  HANDLE_AACENCODER hAacEncoder = (HANDLE_AACENCODER)self;
-
-  return (FDK_MpegsEnc_WriteSpatialSpecificConfig(hAacEncoder->hMpsEnc, hBs));
-}
-
 static AACENC_ERROR aacEncInit(HANDLE_AACENCODER hAacEncoder, ULONG InitFlags,
                                USER_PARAM *config) {
   AACENC_ERROR err = AACENC_OK;
@@ -917,23 +894,6 @@ static AACENC_ERROR aacEncInit(HANDLE_AACENCODER hAacEncoder, ULONG InitFlags,
 
     hAacConfig->ancDataBitRate = 0;
   }
-
-  if ((hAacEncoder->hMpsEnc != NULL) && (hAacConfig->syntaxFlags & AC_LD_MPS)) {
-    int coreCoderDelay = DELAY_AACELD(hAacConfig->framelength);
-
-    if (MPS_ENCODER_OK !=
-        FDK_MpegsEnc_Init(hAacEncoder->hMpsEnc, hAacConfig->audioObjectType,
-                          config->userSamplerate, hAacConfig->bitRate,
-                          0,
-                          frameLength, /* for dual rate sbr this value is
-                                          already multiplied by 2 */
-                          hAacEncoder->inputBufferSizePerChannel,
-                          coreCoderDelay)) {
-      return AACENC_INIT_MPS_ERROR;
-    }
-  }
-  hAacEncoder->nDelay =
-      fMax(FDK_MpegsEnc_GetDelay(hAacEncoder->hMpsEnc), hAacEncoder->nDelay);
 
   /*
    * Initialize Transport - Module.
@@ -994,13 +954,7 @@ static AACENC_ERROR aacEncInit(HANDLE_AACENCODER hAacEncoder, ULONG InitFlags,
     hAacEncoder->nDelay += FDK_MetadataEnc_GetDelay(hAacEncoder->hMetadataEnc);
   }
 
-  /* Get custom delay, i.e. the codec delay w/o the decoder's SBR- or MPS delay
-   */
-  if ((hAacEncoder->hMpsEnc != NULL) && (hAacConfig->syntaxFlags & AC_LD_MPS)) {
-    hAacEncoder->nDelayCore =
-        hAacEncoder->nDelay -
-        fMax(0, FDK_MpegsEnc_GetDecDelay(hAacEncoder->hMpsEnc));
-  } else {
+  {
     hAacEncoder->nDelayCore = hAacEncoder->nDelay;
   }
 
@@ -1120,14 +1074,6 @@ AACENC_ERROR aacEncOpen(HANDLE_AACENCODER *phAacEncoder, const UINT encModules,
     }
   } /* (encoder_modis&ENC_MODE_FLAG_META) */
 
-  /* Open MPEG Surround Encoder */
-  if (hAacEncoder->encoder_modis & ENC_MODE_FLAG_SAC) {
-    if (MPS_ENCODER_OK != FDK_MpegsEnc_Open(&hAacEncoder->hMpsEnc)) {
-      err = AACENC_MEMORY_ERROR;
-      goto bail;
-    }
-  } /* (hAacEncoder->encoder_modis&ENC_MODE_FLAG_SAC) */
-
   /* Open Transport Encoder */
   if (transportEnc_Open(&hAacEncoder->hTpEnc) != 0) {
     err = AACENC_MEMORY_ERROR;
@@ -1145,11 +1091,6 @@ AACENC_ERROR aacEncOpen(HANDLE_AACENCODER *phAacEncoder, const UINT encModules,
     hAacEncoder->CAPF_tpEnc = FDKlibInfo_getCapabilities(*pLibInfo, FDK_TPENC);
 
     C_ALLOC_SCRATCH_END(_pLibInfo, LIB_INFO, FDK_MODULE_LAST)
-  }
-  if (transportEnc_RegisterSscCallback(hAacEncoder->hTpEnc, aacenc_SscCallback,
-                                       hAacEncoder) != 0) {
-    err = AACENC_INIT_TP_ERROR;
-    goto bail;
   }
 
   /* Initialize encoder instance with default parameters. */
@@ -1201,9 +1142,6 @@ AACENC_ERROR aacEncClose(HANDLE_AACENCODER *phAacEncoder) {
 
     if (hAacEncoder->hMetadataEnc) {
       FDK_MetadataEnc_Close(&hAacEncoder->hMetadataEnc);
-    }
-    if (hAacEncoder->hMpsEnc) {
-      FDK_MpegsEnc_Close(&hAacEncoder->hMpsEnc);
     }
 
     Free_AacEncoder(phAacEncoder);
@@ -1399,30 +1337,6 @@ AACENC_ERROR aacEncEncode(const HANDLE_AACENCODER hAacEncoder,
     }
   }
 
-  /*
-   * Encode MPS data.
-   */
-  if ((hAacEncoder->hMpsEnc != NULL) &&
-      (hAacEncoder->aacConfig.syntaxFlags & AC_LD_MPS)) {
-    AACENC_EXT_PAYLOAD mpsExtensionPayload;
-    FDKmemclear(&mpsExtensionPayload, sizeof(AACENC_EXT_PAYLOAD));
-
-    if (MPS_ENCODER_OK !=
-        FDK_MpegsEnc_Process(
-            hAacEncoder->hMpsEnc,
-            hAacEncoder->inputBuffer + hAacEncoder->inputBufferOffset /
-                                           hAacEncoder->coderConfig.noChannels,
-            hAacEncoder->nSamplesRead, &mpsExtensionPayload)) {
-      err = AACENC_ENCODE_ERROR;
-      goto bail;
-    }
-
-    if ((mpsExtensionPayload.pData != NULL) &&
-        ((mpsExtensionPayload.dataSize != 0))) {
-      hAacEncoder->extPayload[nExtensions++] = mpsExtensionPayload;
-    }
-  }
-
   if ((inargs->numAncBytes > 0) &&
       (getBufDescIdx(inBufDesc, IN_ANCILLRY_DATA) != -1)) {
     INT idx = getBufDescIdx(inBufDesc, IN_ANCILLRY_DATA);
@@ -1528,7 +1442,6 @@ AACENC_ERROR aacEncGetLibInfo(LIB_INFO *info) {
 
   FDK_toolsGetLibInfo(info);
   transportEnc_GetLibInfo(info);
-  FDK_MpegsEnc_GetLibInfo(info);
 
   /* search for next free tab */
   for (i = 0; i < FDK_MODULE_LAST; i++) {
@@ -1645,11 +1558,7 @@ AACENC_ERROR aacEncoder_SetParam(const HANDLE_AACENCODER hAacEncoder,
       break;
     case AACENC_CHANNELMODE:
       if (settings->userChannelMode != (CHANNEL_MODE)value) {
-        if (((CHANNEL_MODE)value == MODE_212) &&
-            (NULL != hAacEncoder->hMpsEnc)) {
-          settings->userChannelMode = (CHANNEL_MODE)value;
-          settings->nChannels = 2;
-        } else {
+        {
           const CHANNEL_MODE_CONFIG_TAB *pConfig =
               FDKaacEnc_GetChannelModeConfiguration((CHANNEL_MODE)value);
           if (pConfig == NULL) {

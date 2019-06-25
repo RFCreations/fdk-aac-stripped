@@ -109,8 +109,6 @@ amm-info@iis.fraunhofer.de
 
 #include "aacdec_drc.h"
 
-#include "sac_dec_lib.h"
-
 #include "pcm_utils.h"
 
 /* Decoder library info */
@@ -306,14 +304,6 @@ static INT aacDecoder_FreeMemCallback(void *handle,
     errTp = TRANSPORTDEC_UNKOWN_ERROR;
   }
 
-  /* free pSpatialDec and mpsData */
-  if (self->pMpegSurroundDecoder != NULL) {
-    if (mpegSurroundDecoder_FreeMem(
-            (CMpegSurroundDecoder *)self->pMpegSurroundDecoder) != MPS_OK) {
-      errTp = TRANSPORTDEC_UNKOWN_ERROR;
-    }
-  }
-
   /* free persistent qmf domain buffer, QmfWorkBufferCore3, QmfWorkBufferCore4,
    * QmfWorkBufferCore5 and configuration variables */
   FDK_QmfDomain_FreeMem(&self->qmfDomain);
@@ -344,44 +334,9 @@ static INT aacDecoder_SscCallback(void *handle, HANDLE_FDK_BITSTREAM hBs,
                                   const INT coreSbrFrameLengthIndex,
                                   const INT configBytes, const UCHAR configMode,
                                   UCHAR *configChanged) {
-  SACDEC_ERROR err;
   TRANSPORTDEC_ERROR errTp;
   HANDLE_AACDECODER hAacDecoder = (HANDLE_AACDECODER)handle;
-
-  err = mpegSurroundDecoder_Config(
-      (CMpegSurroundDecoder *)hAacDecoder->pMpegSurroundDecoder, hBs, coreCodec,
-      samplingRate, frameSize, stereoConfigIndex, coreSbrFrameLengthIndex,
-      configBytes, configMode, configChanged);
-
-  switch (err) {
-    case MPS_UNSUPPORTED_CONFIG:
-      /* MPS found but invalid or not decodable by this instance            */
-      /* We switch off MPS and keep going                                   */
-      hAacDecoder->mpsEnableCurr = 0;
-      hAacDecoder->mpsApplicable = 0;
-      errTp = TRANSPORTDEC_OK;
-      break;
-    case MPS_PARSE_ERROR:
-      /* MPS found but invalid or not decodable by this instance            */
-      hAacDecoder->mpsEnableCurr = 0;
-      hAacDecoder->mpsApplicable = 0;
-      if ((coreCodec == AOT_USAC) || (coreCodec == AOT_DRM_USAC) ||
-          IS_LOWDELAY(coreCodec)) {
-        errTp = TRANSPORTDEC_PARSE_ERROR;
-      } else {
-        errTp = TRANSPORTDEC_OK;
-      }
-      break;
-    case MPS_OK:
-      hAacDecoder->mpsApplicable = 1;
-      errTp = TRANSPORTDEC_OK;
-      break;
-    default:
-      /* especially Parsing error is critical for transport layer          */
-      hAacDecoder->mpsApplicable = 0;
-      errTp = TRANSPORTDEC_UNKOWN_ERROR;
-  }
-
+  errTp = TRANSPORTDEC_UNKOWN_ERROR;
   return (INT)errTp;
 }
 
@@ -450,8 +405,6 @@ static int isSupportedMpsConfig(AUDIO_OBJECT_TYPE aot,
   int isSupportedCfg = 1;
 
   FDKinitLibInfo(libInfo);
-
-  mpegSurroundDecoder_GetLibInfo(libInfo);
 
   mpsCaps = FDKlibInfo_getCapabilities(libInfo, FDK_MPSDEC);
 
@@ -869,19 +822,6 @@ LINKSPEC_CPP HANDLE_AACDECODER aacDecoder_Open(TRANSPORT_TYPE transportFmt,
   FDKmemclear(&aacDec->qmfDomain, sizeof(FDK_QMF_DOMAIN));
   aacDec->qmfModeUser = NOT_DEFINED;
 
-  if (mpegSurroundDecoder_Open(
-          (CMpegSurroundDecoder **)&aacDec->pMpegSurroundDecoder,
-          stereoConfigIndex, &aacDec->qmfDomain)) {
-    err = -1;
-    goto bail;
-  }
-  /* Set MPEG Surround defaults */
-  aacDec->mpsEnableUser = 0;
-  aacDec->mpsEnableCurr = 0;
-  aacDec->mpsApplicable = 0;
-  aacDec->mpsOutputMode = (SCHAR)SACDEC_OUT_MODE_NORMAL;
-  transportDec_RegisterSscCallback(pIn, aacDecoder_SscCallback, (void *)aacDec);
-
   {
     if (FDK_drcDec_Open(&(aacDec->hUniDrcDecoder), DRC_DEC_ALL) != 0) {
       err = -1;
@@ -952,12 +892,6 @@ LINKSPEC_CPP AAC_DECODER_ERROR aacDecoder_Fill(HANDLE_AACDECODER self,
 
 static void aacDecoder_SignalInterruption(HANDLE_AACDECODER self) {
   CAacDecoder_SignalInterruption(self);
-
-  if (self->mpsEnableUser) {
-    mpegSurroundDecoder_SetParam(
-        (CMpegSurroundDecoder *)self->pMpegSurroundDecoder,
-        SACDEC_BS_INTERRUPTION, 1);
-  }
 }
 
 static void aacDecoder_UpdateBitStreamCounters(CStreamInfo *pSi,
@@ -1157,9 +1091,6 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
        Tell other modules to clear states if required. */
     if (flags & AACDEC_CLRHIST) {
       if (!(self->flags[0] & AC_USAC)) {
-        mpegSurroundDecoder_SetParam(
-            (CMpegSurroundDecoder *)self->pMpegSurroundDecoder,
-            SACDEC_CLEAR_HISTORY, 1);
         if (FDK_QmfDomain_ClearPersistentMemory(&self->qmfDomain) != 0) {
           ErrorStatus = AAC_DEC_UNKNOWN;
           goto bail;
@@ -1247,47 +1178,7 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
                         self->streamInfo.frameSize, 0);
       }
 
-      /* Setting of internal MPS state; may be reset in CAacDecoder_SyncQmfMode
-         if decoder is unable to decode with user defined qmfMode */
-      if (!(self->flags[0] & (AC_USAC | AC_RSVD50 | AC_RSV603DA | AC_ELD))) {
-        self->mpsEnableCurr =
-            (self->mpsEnableUser &&
-             isSupportedMpsConfig(self->streamInfo.aot,
-                                  self->streamInfo.numChannels,
-                                  (self->flags[0] & AC_MPS_PRESENT) ? 1 : 0));
-      }
-
-      if (!self->qmfDomain.globalConf.qmfDomainExplicitConfig &&
-          self->mpsEnableCurr) {
-        /* if not done yet, allocate full MPEG Surround decoder instance */
-        if (mpegSurroundDecoder_IsFullMpegSurroundDecoderInstanceAvailable(
-                (CMpegSurroundDecoder *)self->pMpegSurroundDecoder) ==
-            SAC_INSTANCE_NOT_FULL_AVAILABLE) {
-          if (mpegSurroundDecoder_Open(
-                  (CMpegSurroundDecoder **)&self->pMpegSurroundDecoder, -1,
-                  &self->qmfDomain)) {
-            return AAC_DEC_OUT_OF_MEMORY;
-          }
-        }
-      }
-
       CAacDecoder_SyncQmfMode(self);
-
-      if (!self->qmfDomain.globalConf.qmfDomainExplicitConfig &&
-          self->mpsEnableCurr) {
-        SAC_INPUT_CONFIG sac_interface = SAC_INTERFACE_TIME;
-        /* needs to be done before first SBR apply. */
-        mpegSurroundDecoder_ConfigureQmfDomain(
-            (CMpegSurroundDecoder *)self->pMpegSurroundDecoder, sac_interface,
-            (UINT)self->streamInfo.aacSampleRate, self->streamInfo.aot);
-        if (self->qmfDomain.globalConf.nBandsAnalysis_requested > 0) {
-          self->qmfDomain.globalConf.nQmfTimeSlots_requested =
-              self->streamInfo.aacSamplesPerFrame /
-              self->qmfDomain.globalConf.nBandsAnalysis_requested;
-        } else {
-          self->qmfDomain.globalConf.nQmfTimeSlots_requested = 0;
-        }
-      }
 
       self->qmfDomain.globalConf.TDinput = pTimeData;
 
@@ -1306,61 +1197,6 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
       if ((ErrorStatus != AAC_DEC_OK) || (flags & AACDEC_CONCEAL)) {
         self->frameOK = 0; /* if an error has occured do concealment in the SBR
                               decoder too */
-      }
-
-      if (self->mpsEnableCurr) {
-        int err, sac_interface, nChannels, frameSize;
-
-        nChannels = self->streamInfo.numChannels;
-        frameSize = self->streamInfo.frameSize;
-        sac_interface = SAC_INTERFACE_TIME;
-
-        if (self->streamInfo.aot == AOT_USAC) {
-          if (self->flags[0] & AC_USAC_SCFGI3) {
-            sac_interface = SAC_INTERFACE_TIME;
-          }
-        }
-        err = mpegSurroundDecoder_SetParam(
-            (CMpegSurroundDecoder *)self->pMpegSurroundDecoder,
-            SACDEC_INTERFACE, sac_interface);
-
-        if (err == 0) {
-          err = mpegSurroundDecoder_Apply(
-              (CMpegSurroundDecoder *)self->pMpegSurroundDecoder,
-              (INT_PCM *)self->workBufferCore2, pTimeData, timeDataSize,
-              self->streamInfo.aacSamplesPerFrame, &nChannels, &frameSize,
-              self->streamInfo.sampleRate, self->streamInfo.aot,
-              self->channelType, self->channelIndices, &self->mapDescr);
-        }
-
-        if (err == MPS_OUTPUT_BUFFER_TOO_SMALL) {
-          ErrorStatus = AAC_DEC_OUTPUT_BUFFER_TOO_SMALL;
-          goto bail;
-        }
-        if (err == 0) {
-          /* Update output parameter */
-          self->streamInfo.numChannels = nChannels;
-          self->streamInfo.frameSize = frameSize;
-          self->streamInfo.outputDelay += mpegSurroundDecoder_GetDelay(
-              (CMpegSurroundDecoder *)self->pMpegSurroundDecoder);
-          /* Save current parameter for possible concealment of next frame */
-          self->mpsOutChannelsLast = nChannels;
-          self->mpsFrameSizeLast = frameSize;
-        } else if ((self->mpsOutChannelsLast > 0) &&
-                   (self->mpsFrameSizeLast > 0)) {
-          /* Restore parameters of last frame ... */
-          self->streamInfo.numChannels = self->mpsOutChannelsLast;
-          self->streamInfo.frameSize = self->mpsFrameSizeLast;
-          /* ... and clear output buffer so that potentially corrupted data does
-           * not reach the framework. */
-          FDKmemclear(pTimeData, self->mpsOutChannelsLast *
-                                     self->mpsFrameSizeLast * sizeof(INT_PCM));
-          /* Additionally proclaim that this frame had errors during decoding.
-           */
-          ErrorStatus = AAC_DEC_DECODE_FRAME_ERROR;
-        } else {
-          ErrorStatus = AAC_DEC_UNKNOWN; /* no output */
-        }
       }
 
       /* Use dedicated memory for PCM postprocessing */
@@ -1395,11 +1231,6 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
             reverseOutChannelMap[ch] = ch;
           }
 
-          /* If SBR and/or MPS is active, the DRC gains are aligned to the QMF
-             domain signal before the QMF synthesis. Therefore the DRC gains
-             need to be delayed by the QMF synthesis delay. */
-          if (self->mpsEnableCurr) drcDelay = 257;
-
           for (ch = 0; ch < self->streamInfo.numChannels; ch++) {
             UCHAR mapValue = FDK_chMapDescr_getMapValue(
                 &self->mapDescr, (UCHAR)ch, self->chMapIndex);
@@ -1411,27 +1242,7 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
             if (mapValue < (8)) reverseOutChannelMap[mapValue] = ch;
           }
 
-          /* The output of SBR and MPS is interleaved. Deinterleaving may be
-           * necessary for FDK_drcDec_ProcessTime, which accepts deinterleaved
-           * audio only. */
-          if ((self->streamInfo.numChannels > 1) &&
-              (0 || (self->mpsEnableCurr))) {
-            /* interleaving/deinterleaving is performed on upper part of
-             * pTimeDataPcmPost. Check if this buffer is large enough. */
-            if (timeDataPcmPostSize <
-                (INT)(2 * self->streamInfo.numChannels *
-                      self->streamInfo.frameSize * sizeof(PCM_DEC))) {
-              ErrorStatus = AAC_DEC_UNKNOWN;
-              goto bail;
-            }
-            needsDeinterleaving = 1;
-            drcWorkBuffer =
-                (FIXP_DBL *)pTimeDataPcmPost +
-                self->streamInfo.numChannels * self->streamInfo.frameSize;
-            FDK_deinterleave(
-                pTimeDataPcmPost, drcWorkBuffer, self->streamInfo.numChannels,
-                self->streamInfo.frameSize, self->streamInfo.frameSize);
-          } else {
+	  {
             drcWorkBuffer = (FIXP_DBL *)pTimeDataPcmPost;
           }
 
@@ -1488,7 +1299,6 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
         }
 
         INT interleaved = 0;
-        interleaved |= (self->mpsEnableCurr) ? 1 : 0;
 
         /* do PCM post processing */
         dmxErr = pcmDmx_ApplyFrame(
@@ -1525,8 +1335,7 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
           pcmLimiter_SetSampleRate(self->hLimiter, self->streamInfo.sampleRate);
           pcmLimiterScale += PCM_OUT_HEADROOM;
 
-          if ((self->streamInfo.numChannels == 1) ||
-              (self->mpsEnableCurr)) {
+          if ((self->streamInfo.numChannels == 1)) {
             pInterleaveBuffer = (PCM_LIM *)pTimeDataPcmPost;
           } else {
             pInterleaveBuffer = (PCM_LIM *)pTimeData;
@@ -1549,8 +1358,7 @@ aacDecoder_DecodeFrame(HANDLE_AACDECODER self, INT_PCM *pTimeData_extern,
           /* If numChannels = 1 we do not need interleaving. The same applies if
           SBR or MPS are used, since their output is interleaved already
           (resampled or not) */
-          if ((self->streamInfo.numChannels == 1) ||
-              (self->mpsEnableCurr)) {
+          if ((self->streamInfo.numChannels == 1)) {
             scaleValuesSaturate(
                 pTimeData, pTimeDataPcmPost,
                 self->streamInfo.frameSize * self->streamInfo.numChannels,
@@ -1688,11 +1496,6 @@ LINKSPEC_CPP void aacDecoder_Close(HANDLE_AACDECODER self) {
 
   FDK_drcDec_Close(&self->hUniDrcDecoder);
 
-  if (self->pMpegSurroundDecoder != NULL) {
-    mpegSurroundDecoder_Close(
-        (CMpegSurroundDecoder *)self->pMpegSurroundDecoder);
-  }
-
   if (self->hInput != NULL) {
     transportDec_Close(&self->hInput);
   }
@@ -1711,7 +1514,6 @@ LINKSPEC_CPP INT aacDecoder_GetLibInfo(LIB_INFO *info) {
     return -1;
   }
 
-  mpegSurroundDecoder_GetLibInfo(info);
   transportDec_GetLibInfo(info);
   FDK_toolsGetLibInfo(info);
   pcmDmx_GetLibInfo(info);
