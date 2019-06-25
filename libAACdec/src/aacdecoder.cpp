@@ -161,8 +161,6 @@ amm-info@iis.fraunhofer.de
 
 #include "aacdec_pns.h"
 
-#include "usacdec_lpd.h"
-
 #include "ac_arith_coder.h"
 
 #include "tpdec_lib.h"
@@ -1942,17 +1940,6 @@ CAacDecoder_Init(HANDLE_AACDECODER self, const CSAudioSpecificConfig *asc,
               goto bail;
             }
           }
-          if (elCh > 0) {
-            self->pAacDecoderStaticChannelInfo[ch - elCh]->nfRandomSeed =
-                (ULONG)0x3039;
-            if (self->elements[el2] == ID_USAC_CPE) {
-              if (asc->m_sc.m_usacConfig.element[el2].m_stereoConfigIndex !=
-                  1) {
-                self->pAacDecoderStaticChannelInfo[ch - elCh + 1]
-                    ->nfRandomSeed = (ULONG)0x10932;
-              }
-            }
-          }
         } /* for each element */
       }
 
@@ -2009,11 +1996,6 @@ CAacDecoder_Init(HANDLE_AACDECODER self, const CSAudioSpecificConfig *asc,
       mdct_init(&self->pAacDecoderStaticChannelInfo[ch]->IMdct,
                 self->pAacDecoderStaticChannelInfo[ch]->pOverlapBuffer,
                 OverlapBufferSize);
-
-      self->pAacDecoderStaticChannelInfo[ch]->last_core_mode = FD_LONG;
-      self->pAacDecoderStaticChannelInfo[ch]->last_lpd_mode = 255;
-
-      self->pAacDecoderStaticChannelInfo[ch]->last_tcx_pitch = L_DIV;
 
       /* Reset DRC control data for this channel */
       aacDecoder_drcInitChannelData(
@@ -2893,10 +2875,7 @@ LINKSPEC_CPP AAC_DECODER_ERROR CAacDecoder_DecodeFrame(
               (self->frameOK && !(flags & AACDEC_CONCEAL));
           const int icsIsInvalid = (GetScaleFactorBandsTransmitted(pIcsInfo) >
                                     GetScaleFactorBandsTotal(pIcsInfo));
-          const int icsInfoUsedinFadeOut =
-              !(pAacDecoderChannelInfo->renderMode == AACDEC_RENDER_LPD &&
-                pAacDecoderStaticChannelInfo->last_lpd_mode == 0);
-          if (icsInfoUsedinFadeOut && icsIsInvalid && !mute_release_active) {
+          if (icsIsInvalid && !mute_release_active) {
             self->frameOK = 0;
           }
         }
@@ -2956,16 +2935,7 @@ LINKSPEC_CPP AAC_DECODER_ERROR CAacDecoder_DecodeFrame(
                   2;
             } break;
             case AACDEC_RENDER_LPD:
-
-              CLpd_RenderTimeSignal(
-                  pAacDecoderStaticChannelInfo, pAacDecoderChannelInfo,
-                  pTimeData + offset, self->streamInfo.aacSamplesPerFrame,
-                  &self->samplingRateInfo[streamIndex],
-                  (self->frameOK && !(flags & AACDEC_CONCEAL) &&
-                   !frameOk_butConceal),
-                  flags, self->flags[streamIndex]);
-
-              self->extGainDelay = self->streamInfo.aacSamplesPerFrame;
+              ErrorStatus = AAC_DEC_UNKNOWN;
               break;
             default:
               ErrorStatus = AAC_DEC_UNKNOWN;

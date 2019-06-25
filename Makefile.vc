@@ -41,14 +41,7 @@ AACDEC_SRC = \
     libAACdec/src/channelinfo.cpp \
     libAACdec/src/ldfiltbank.cpp \
     libAACdec/src/pulsedata.cpp \
-    libAACdec/src/stereo.cpp \
-    libAACdec/src/usacdec_ace_d4t64.cpp \
-    libAACdec/src/usacdec_ace_ltp.cpp \
-    libAACdec/src/usacdec_acelp.cpp \
-    libAACdec/src/usacdec_fac.cpp \
-    libAACdec/src/usacdec_lpc.cpp \
-    libAACdec/src/usacdec_lpd.cpp \
-    libAACdec/src/usacdec_rom.cpp
+    libAACdec/src/stereo.cpp
 
 AACENC_SRC = \
     libAACenc/src/aacEnc_ram.cpp \
