@@ -83,9 +83,6 @@ set(AACDEC_SRC
   libAACdec/src/aac_ram.cpp
   libAACdec/src/aac_rom.cpp
   libAACdec/src/aacdec_drc.cpp
-  libAACdec/src/aacdec_hcr.cpp
-  libAACdec/src/aacdec_hcr_bit.cpp
-  libAACdec/src/aacdec_hcrs.cpp
   libAACdec/src/aacdec_pns.cpp
   libAACdec/src/aacdec_tns.cpp
   libAACdec/src/aacdecoder.cpp
@@ -93,53 +90,25 @@ set(AACDEC_SRC
   libAACdec/src/block.cpp
   libAACdec/src/channel.cpp
   libAACdec/src/channelinfo.cpp
-  libAACdec/src/conceal.cpp
   libAACdec/src/ldfiltbank.cpp
   libAACdec/src/pulsedata.cpp
-  libAACdec/src/rvlc.cpp
-  libAACdec/src/rvlcbit.cpp
-  libAACdec/src/rvlcconceal.cpp
   libAACdec/src/stereo.cpp
-  libAACdec/src/usacdec_ace_d4t64.cpp
-  libAACdec/src/usacdec_ace_ltp.cpp
-  libAACdec/src/usacdec_acelp.cpp
-  libAACdec/src/usacdec_fac.cpp
-  libAACdec/src/usacdec_lpc.cpp
-  libAACdec/src/usacdec_lpd.cpp
-  libAACdec/src/usacdec_rom.cpp
   libAACdec/src/aac_ram.h
   libAACdec/src/aac_rom.h
   libAACdec/src/aacdec_drc.h
   libAACdec/src/aacdec_drc_types.h
-  libAACdec/src/aacdec_hcr.h
-  libAACdec/src/aacdec_hcr_bit.h
-  libAACdec/src/aacdec_hcr_types.h
-  libAACdec/src/aacdec_hcrs.h
   libAACdec/src/aacdec_pns.h
   libAACdec/src/aacdec_tns.h
   libAACdec/src/aacdecoder.h
   libAACdec/src/block.h
   libAACdec/src/channel.h
   libAACdec/src/channelinfo.h
-  libAACdec/src/conceal.h
-  libAACdec/src/conceal_types.h
   libAACdec/src/FDK_delay.h
   libAACdec/src/ldfiltbank.h
   libAACdec/src/overlapadd.h
   libAACdec/src/pulsedata.h
-  libAACdec/src/rvlc.h
-  libAACdec/src/rvlc_info.h
-  libAACdec/src/rvlcbit.h
-  libAACdec/src/rvlcconceal.h
   libAACdec/src/stereo.h
-  libAACdec/src/usacdec_ace_d4t64.h
-  libAACdec/src/usacdec_ace_ltp.h
-  libAACdec/src/usacdec_acelp.h
-  libAACdec/src/usacdec_const.h
-  libAACdec/src/usacdec_fac.h
-  libAACdec/src/usacdec_lpc.h
-  libAACdec/src/usacdec_lpd.h
-  libAACdec/src/usacdec_rom.h)
+)
 
 set(AACENC_SRC
   libAACenc/src/aacEnc_ram.cpp
@@ -162,7 +131,6 @@ set(AACENC_SRC
   libAACenc/src/line_pe.cpp
   libAACenc/src/metadata_compressor.cpp
   libAACenc/src/metadata_main.cpp
-  libAACenc/src/mps_main.cpp
   libAACenc/src/ms_stereo.cpp
   libAACenc/src/noisedet.cpp
   libAACenc/src/pnsparam.cpp
@@ -196,7 +164,6 @@ set(AACENC_SRC
   libAACenc/src/line_pe.h
   libAACenc/src/metadata_compressor.h
   libAACenc/src/metadata_main.h
-  libAACenc/src/mps_main.h
   libAACenc/src/ms_stereo.h
   libAACenc/src/noisedet.h
   libAACenc/src/pns_func.h
@@ -292,143 +259,6 @@ set(PCMUTILS_SRC
   libPCMutils/src/pcmdmx_lib.cpp
   libPCMutils/src/version.h)
 
-set(SACDEC_SRC
-  libSACdec/src/sac_bitdec.cpp
-  libSACdec/src/sac_calcM1andM2.cpp
-  libSACdec/src/sac_dec.cpp
-  libSACdec/src/sac_dec_conceal.cpp
-  libSACdec/src/sac_dec_lib.cpp
-  libSACdec/src/sac_process.cpp
-  libSACdec/src/sac_qmf.cpp
-  libSACdec/src/sac_reshapeBBEnv.cpp
-  libSACdec/src/sac_rom.cpp
-  libSACdec/src/sac_smoothing.cpp
-  libSACdec/src/sac_stp.cpp
-  libSACdec/src/sac_tsd.cpp
-  libSACdec/src/sac_bitdec.h
-  libSACdec/src/sac_calcM1andM2.h
-  libSACdec/src/sac_dec.h
-  libSACdec/src/sac_dec_conceal.h
-  libSACdec/src/sac_dec_interface.h
-  libSACdec/src/sac_dec_ssc_struct.h
-  libSACdec/src/sac_process.h
-  libSACdec/src/sac_qmf.h
-  libSACdec/src/sac_reshapeBBEnv.h
-  libSACdec/src/sac_rom.h
-  libSACdec/src/sac_smoothing.h
-  libSACdec/src/sac_stp.h
-  libSACdec/src/sac_tsd.h)
-
-set(SACENC_SRC
-  libSACenc/src/sacenc_bitstream.cpp
-  libSACenc/src/sacenc_delay.cpp
-  libSACenc/src/sacenc_dmx_tdom_enh.cpp
-  libSACenc/src/sacenc_filter.cpp
-  libSACenc/src/sacenc_framewindowing.cpp
-  libSACenc/src/sacenc_huff_tab.cpp
-  libSACenc/src/sacenc_lib.cpp
-  libSACenc/src/sacenc_nlc_enc.cpp
-  libSACenc/src/sacenc_onsetdetect.cpp
-  libSACenc/src/sacenc_paramextract.cpp
-  libSACenc/src/sacenc_staticgain.cpp
-  libSACenc/src/sacenc_tree.cpp
-  libSACenc/src/sacenc_vectorfunctions.cpp
-  libSACenc/src/sacenc_bitstream.h
-  libSACenc/src/sacenc_const.h
-  libSACenc/src/sacenc_delay.h
-  libSACenc/src/sacenc_dmx_tdom_enh.h
-  libSACenc/src/sacenc_filter.h
-  libSACenc/src/sacenc_framewindowing.h
-  libSACenc/src/sacenc_huff_tab.h
-  libSACenc/src/sacenc_nlc_enc.h
-  libSACenc/src/sacenc_onsetdetect.h
-  libSACenc/src/sacenc_paramextract.h
-  libSACenc/src/sacenc_staticgain.h
-  libSACenc/src/sacenc_tree.h
-  libSACenc/src/sacenc_vectorfunctions.h)
-
-set(SBRDEC_SRC
-  libSBRdec/src/HFgen_preFlat.cpp
-  libSBRdec/src/env_calc.cpp
-  libSBRdec/src/env_dec.cpp
-  libSBRdec/src/env_extr.cpp
-  libSBRdec/src/hbe.cpp
-  libSBRdec/src/huff_dec.cpp
-  libSBRdec/src/lpp_tran.cpp
-  libSBRdec/src/psbitdec.cpp
-  libSBRdec/src/psdec.cpp
-  libSBRdec/src/psdec_drm.cpp
-  libSBRdec/src/psdecrom_drm.cpp
-  libSBRdec/src/pvc_dec.cpp
-  libSBRdec/src/sbr_deb.cpp
-  libSBRdec/src/sbr_dec.cpp
-  libSBRdec/src/sbr_ram.cpp
-  libSBRdec/src/sbr_rom.cpp
-  libSBRdec/src/sbrdec_drc.cpp
-  libSBRdec/src/sbrdec_freq_sca.cpp
-  libSBRdec/src/sbrdecoder.cpp
-  libSBRdec/src/env_calc.h
-  libSBRdec/src/env_dec.h
-  libSBRdec/src/env_extr.h
-  libSBRdec/src/hbe.h
-  libSBRdec/src/HFgen_preFlat.h
-  libSBRdec/src/huff_dec.h
-  libSBRdec/src/lpp_tran.h
-  libSBRdec/src/psbitdec.h
-  libSBRdec/src/psdec.h
-  libSBRdec/src/psdec_drm.h
-  libSBRdec/src/pvc_dec.h
-  libSBRdec/src/sbr_deb.h
-  libSBRdec/src/sbr_dec.h
-  libSBRdec/src/sbr_ram.h
-  libSBRdec/src/sbr_rom.h
-  libSBRdec/src/sbrdec_drc.h
-  libSBRdec/src/sbrdec_freq_sca.h
-  libSBRdec/src/transcendent.h)
-
-set(SBRENC_SRC
-  libSBRenc/src/bit_sbr.cpp
-  libSBRenc/src/code_env.cpp
-  libSBRenc/src/env_bit.cpp
-  libSBRenc/src/env_est.cpp
-  libSBRenc/src/fram_gen.cpp
-  libSBRenc/src/invf_est.cpp
-  libSBRenc/src/mh_det.cpp
-  libSBRenc/src/nf_est.cpp
-  libSBRenc/src/ps_bitenc.cpp
-  libSBRenc/src/ps_encode.cpp
-  libSBRenc/src/ps_main.cpp
-  libSBRenc/src/resampler.cpp
-  libSBRenc/src/sbr_encoder.cpp
-  libSBRenc/src/sbr_misc.cpp
-  libSBRenc/src/sbrenc_freq_sca.cpp
-  libSBRenc/src/sbrenc_ram.cpp
-  libSBRenc/src/sbrenc_rom.cpp
-  libSBRenc/src/ton_corr.cpp
-  libSBRenc/src/tran_det.cpp
-  libSBRenc/src/bit_sbr.h
-  libSBRenc/src/cmondata.h
-  libSBRenc/src/code_env.h
-  libSBRenc/src/env_bit.h
-  libSBRenc/src/env_est.h
-  libSBRenc/src/fram_gen.h
-  libSBRenc/src/invf_est.h
-  libSBRenc/src/mh_det.h
-  libSBRenc/src/nf_est.h
-  libSBRenc/src/ps_bitenc.h
-  libSBRenc/src/ps_const.h
-  libSBRenc/src/ps_encode.h
-  libSBRenc/src/ps_main.h
-  libSBRenc/src/resampler.h
-  libSBRenc/src/sbr.h
-  libSBRenc/src/sbr_def.h
-  libSBRenc/src/sbr_misc.h
-  libSBRenc/src/sbrenc_freq_sca.h
-  libSBRenc/src/sbrenc_ram.h
-  libSBRenc/src/sbrenc_rom.h
-  libSBRenc/src/ton_corr.h
-  libSBRenc/src/tran_det.h)
-
 set(SYS_SRC
   libSYS/src/genericStds.cpp
   libSYS/src/syslib_channelMapDescr.cpp)
@@ -446,8 +276,6 @@ set(libfdk_aac_SOURCES
     ${ARITHCODING_SRC}
     ${DRCDEC_SRC}
     ${MPEGTPDEC_SRC} ${MPEGTPENC_SRC}
-    ${SACDEC_SRC} ${SACENC_SRC}
-    ${SBRDEC_SRC} ${SBRENC_SRC}
     ${PCMUTILS_SRC} ${FDK_SRC} ${SYS_SRC})
 
 if(WIN32 AND BUILD_SHARED_LIBS)
