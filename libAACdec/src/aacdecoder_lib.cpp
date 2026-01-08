@@ -1389,7 +1389,7 @@ LINKSPEC_CPP AAC_DECODER_ERROR aacDecoder_DecodeFrame(HANDLE_AACDECODER self,
           pcmLimiter_SetNChannels(self->hLimiter, self->streamInfo.numChannels);
           pcmLimiter_SetSampleRate(self->hLimiter, self->streamInfo.sampleRate);
 
-          if ((self->streamInfo.numChannels == 1)) {
+          if (self->streamInfo.numChannels == 1) {
             pInterleaveBuffer = (PCM_LIM *)pTimeData2;
           } else {
             pInterleaveBuffer = (PCM_LIM *)self->workBufferCore2;
@@ -1441,7 +1441,7 @@ LINKSPEC_CPP AAC_DECODER_ERROR aacDecoder_DecodeFrame(HANDLE_AACDECODER self,
           /* If numChannels = 1 we do not need interleaving. The same applies if
           SBR or MPS are used, since their output is interleaved already
           (resampled or not) */
-          if ((self->streamInfo.numChannels == 1)) {
+          if (self->streamInfo.numChannels == 1) {
             scaleValuesSaturate(
                 pTimeData, pTimeData2,
                 self->streamInfo.frameSize * self->streamInfo.numChannels,
